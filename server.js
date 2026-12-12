@@ -9,6 +9,9 @@ const { startFullWorkflow, getFullWorkflow } = require("./workflow");
 const ROOT = __dirname;
 const PORT = Number(process.env.PORT || 3000);
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const SUPABASE_URL = process.env.SUPABASE_URL || "https://kooendjxzvncpfcxwzkh.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "sb_publishable_ghNRY9hvpdNccLRN2lC4-A_aatpZeqa";
+const PUBLIC_ORIGIN = "https://global-rise-ai-dashboard-production.up.railway.app";
 const MIME = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8", ".json":"application/json; charset=utf-8", ".png":"image/png", ".jpg":"image/jpeg", ".svg":"image/svg+xml", ".ico":"image/x-icon" };
 
 function send(res, status, body, type="application/json; charset=utf-8") {
@@ -25,13 +28,26 @@ function readBody(req) {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
-  // Stateless MCP Streamable HTTP endpoint for ChatGPT/custom MCP clients.
+  if (req.method === "GET" && url.pathname === "/.well-known/oauth-protected-resource") {
+    return send(res, 200, { resource:PUBLIC_ORIGIN + "/mcp", authorization_servers:[SUPABASE_URL + "/auth/v1"], scopes_supported:["openid","email","profile"], bearer_methods_supported:["header"] });
+  }
+  // Stateless MCP Streamable HTTP endpoint. Supabase OAuth tokens are verified against Supabase Auth.
   if (url.pathname === "/mcp") {
     const expected = process.env.GLOBAL_RISE_ASSISTANT_TOKEN || "";
     const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    const authorized = expected && supplied && expected.length === supplied.length &&
+    const staticAuthorized = expected && supplied && expected.length === supplied.length &&
       require("node:crypto").timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
-    if (!authorized) return send(res, 401, { error:"Unauthorized MCP endpoint." });
+    let oauthAuthorized = false;
+    if (!staticAuthorized && supplied && SUPABASE_PUBLISHABLE_KEY) {
+      try {
+        const verify = await fetch(SUPABASE_URL + "/auth/v1/user", { headers:{ apikey:SUPABASE_PUBLISHABLE_KEY, authorization:"Bearer " + supplied } });
+        oauthAuthorized = verify.ok;
+      } catch { oauthAuthorized = false; }
+    }
+    if (!staticAuthorized && !oauthAuthorized) {
+      res.writeHead(401, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "www-authenticate":'Bearer resource_metadata="' + PUBLIC_ORIGIN + '/.well-known/oauth-protected-resource"' });
+      return res.end(JSON.stringify({ error:"Unauthorized MCP endpoint. Sign in through the OAuth flow." }));
+    }
     if (req.method !== "POST") {
       res.writeHead(405, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "allow":"POST" });
       return res.end(JSON.stringify({ error:"MCP endpoint accepts POST requests only." }));
@@ -276,6 +292,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error:"Method not allowed" });
   let pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+  if (pathname === "/oauth/consent") pathname = "/oauth-consent.html";
   const target = path.resolve(ROOT, "." + pathname);
   if (!target.startsWith(ROOT + path.sep) && target !== path.join(ROOT,"index.html")) return send(res, 403, {error:"Forbidden"});
   fs.readFile(target, "utf8", (err, content) => {
