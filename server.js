@@ -14,6 +14,14 @@ const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || "sb_pub
 const PUBLIC_ORIGIN = "https://global-rise-ai-dashboard-production.up.railway.app";
 const MIME = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8", ".json":"application/json; charset=utf-8", ".png":"image/png", ".jpg":"image/jpeg", ".svg":"image/svg+xml", ".ico":"image/x-icon" };
 
+function activeAIConfig() {
+  if (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN) {
+    return { provider:"cloudflare", cloudflareAccountId:process.env.CLOUDFLARE_ACCOUNT_ID, cloudflareApiToken:process.env.CLOUDFLARE_API_TOKEN, cloudflareModel:process.env.CLOUDFLARE_AI_MODEL || "@cf/zai-org/glm-4.7-flash", model:process.env.CLOUDFLARE_AI_MODEL || "@cf/zai-org/glm-4.7-flash" };
+  }
+  if (process.env.GEMINI_API_KEY) return { provider:"gemini", apiKey:process.env.GEMINI_API_KEY, model:MODEL };
+  return null;
+}
+
 function send(res, status, body, type="application/json; charset=utf-8") {
   res.writeHead(status, { "content-type": type, "cache-control":"no-store", "x-content-type-options":"nosniff" });
   res.end(typeof body === "string" ? body : JSON.stringify(body));
@@ -113,14 +121,15 @@ const server = http.createServer(async (req, res) => {
         const name = String(rpc.params?.name || "");
         const args = rpc.params?.arguments || {};
         if (name === "run_video_workflow") {
-          if (!process.env.GEMINI_API_KEY) return rpcResult({ isError:true, content:[{type:"text",text:"GEMINI_API_KEY is not configured on the Global Rise AI server."}] });
+          const aiConfig = activeAIConfig();
+          if (!aiConfig) return rpcResult({ isError:true, content:[{type:"text",text:"Configure CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN or GEMINI_API_KEY in Railway Variables."}] });
           const started = startFullWorkflow({
             topic:String(args.topic || "").slice(0,1200),
             duration:Number(args.duration || 8),
             audience:String(args.audience || "Hindi-speaking viewers in India and worldwide").slice(0,500),
             languages:String(args.languages || "Hindi").slice(0,300),
             language:String(args.language || "Hindi").slice(0,40)
-          }, { apiKey:process.env.GEMINI_API_KEY, model:MODEL });
+          }, aiConfig);
           return rpcResult({ content:[{type:"text",text:"Global Rise AI workflow accepted. Job ID: "+started.jobId+". Check progress with get_workflow_status."}], structuredContent:{ok:true,jobId:started.jobId,status:"queued"} });
         }
         if (name === "get_workflow_status") {
@@ -264,11 +273,13 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
-    return send(res, 200, { ok:true, provider:"Google Gemini API", model:MODEL, configured:!!process.env.GEMINI_API_KEY });
+    const aiConfig = activeAIConfig();
+    return send(res, 200, { ok:true, provider:aiConfig?.provider === "cloudflare" ? "Cloudflare Workers AI" : aiConfig?.provider === "gemini" ? "Google Gemini API" : "Not configured", model:aiConfig?.model || null, configured:!!aiConfig, cloudflareConfigured:!!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN), geminiConfigured:!!process.env.GEMINI_API_KEY });
   }
   if (req.method === "GET" && url.pathname === "/api/integrations") {
     const integrations = [
-      { id:"gemini", name:"Gemini AI Agents", connected:!!process.env.GEMINI_API_KEY, requirement:"GEMINI_API_KEY" },
+      { id:"cloudflare-ai", name:"Cloudflare Workers AI", connected:!!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN), requirement:"CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN", model:process.env.CLOUDFLARE_AI_MODEL || "@cf/zai-org/glm-4.7-flash" },
+      { id:"gemini", name:"Gemini AI Agents (fallback)", connected:!!process.env.GEMINI_API_KEY, requirement:"GEMINI_API_KEY" },
       { id:"elevenlabs", name:"ElevenLabs Voice (paid — disabled)", connected:false, requirement:"Disabled in zero-cost mode" },
       { id:"runway", name:"Runway Video", connected:!!process.env.RUNWAY_API_KEY, requirement:"RUNWAY_API_KEY" },
       { id:"fal", name:"fal.ai Cinematic Video (paid — disabled)", connected:false, requirement:"Disabled in zero-cost mode" },
@@ -330,7 +341,8 @@ const server = http.createServer(async (req, res) => {
     if (!expected || !supplied || expected.length !== supplied.length || !require("node:crypto").timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))) {
       return send(res, 401, { error:"Unauthorized assistant bridge." });
     }
-    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured." });
+    const aiConfig = activeAIConfig();
+    if (!aiConfig) return send(res, 503, { error:"Configure Cloudflare Workers AI or Gemini credentials in Railway Variables." });
     try {
       const body = await readBody(req);
       const result = startFullWorkflow({
@@ -338,15 +350,16 @@ const server = http.createServer(async (req, res) => {
         duration: Number(body.duration || 8),
         audience: String(body.audience || "Hindi-speaking viewers in India and worldwide").slice(0,500),
         languages: String(body.languages || "Hindi").slice(0,300)
-      }, { apiKey:process.env.GEMINI_API_KEY, model:MODEL });
+      }, aiConfig);
       return send(res, 202, { ok:true, accepted:true, jobId:result.jobId, statusUrl:"/api/full-workflow/" + result.jobId, message:"Assistant bridge accepted the native six-agent workflow." });
     } catch (err) { return send(res, err.status || 400, { error:err.message || "Assistant workflow request failed." }); }
   }
   if (req.method === "POST" && url.pathname === "/api/full-workflow") {
-    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured." });
+    const aiConfig = activeAIConfig();
+    if (!aiConfig) return send(res, 503, { error:"Configure Cloudflare Workers AI or Gemini credentials in Railway Variables." });
     try {
       const body = await readBody(req);
-      const result = startFullWorkflow(body, { apiKey:process.env.GEMINI_API_KEY, model:MODEL });
+      const result = startFullWorkflow(body, aiConfig);
       return send(res, 202, { ok:true, accepted:true, jobId:result.jobId, statusUrl:"/api/full-workflow/" + result.jobId, message:"Six-agent workflow accepted. Poll statusUrl for progress." });
     } catch (err) {
       return send(res, err.status || 400, { error:err.message || "Invalid workflow request." });
