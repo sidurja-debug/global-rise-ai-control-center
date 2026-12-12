@@ -1,0 +1,92 @@
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const ROOT = __dirname;
+const PORT = Number(process.env.PORT || 3000);
+const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const MIME = { ".html":"text/html; charset=utf-8", ".js":"text/javascript; charset=utf-8", ".css":"text/css; charset=utf-8", ".json":"application/json; charset=utf-8", ".png":"image/png", ".jpg":"image/jpeg", ".svg":"image/svg+xml", ".ico":"image/x-icon" };
+
+function send(res, status, body, type="application/json; charset=utf-8") {
+  res.writeHead(status, { "content-type": type, "cache-control":"no-store", "x-content-type-options":"nosniff" });
+  res.end(typeof body === "string" ? body : JSON.stringify(body));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    req.on("data", chunk => { data += chunk; if (data.length > 100000) reject(new Error("Request too large")); });
+    req.on("end", () => { try { resolve(JSON.parse(data || "{}")); } catch { reject(new Error("Invalid JSON")); } });
+    req.on("error", reject);
+  });
+}
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  if (req.method === "GET" && url.pathname === "/api/health") {
+    return send(res, 200, { ok:true, provider:"Google Gemini API", model:MODEL, configured:!!process.env.GEMINI_API_KEY });
+  }
+  if (req.method === "POST" && url.pathname === "/api/generate") {
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured yet. Add GEMINI_API_KEY in Railway Variables." });
+    try {
+      const body = await readBody(req);
+      const prompt = String(body.prompt || "").trim();
+      const agent = String(body.agent || "AI Manager").slice(0,80);
+      if (!prompt) return send(res, 400, { error:"Please enter a task or topic." });
+      if (prompt.length > 12000) return send(res, 413, { error:"Prompt is too long (maximum 12,000 characters)." });
+      const instructions = {
+        "AI Manager":"Coordinate the Global Rise Media workflow. Return an actionable plan, assign the next tasks to the six agents, and flag approvals needed.",
+        "Global Research":"Research assistant. Separate verified facts from uncertainty. Never invent sources, URLs, quotes, dates or statistics. If source links are not supplied and web access is unavailable, clearly say independent verification is required.",
+        "Script Writer":"Write accurate, engaging video scripts for international audiences. Include hook, narration, scene/visual cues, title and description. Do not fabricate facts.",
+        "Voice Studio":"Prepare narration direction, pronunciation guide, pacing and multilingual voiceover text. Do not claim to create audio files.",
+        "Video Studio":"Prepare scene-by-scene editing plan, shot list, captions, thumbnail text and production instructions. Do not claim to render video.",
+        "Publishing Desk":"Prepare platform metadata, chapters, tags, regional language versions and a publishing checklist. Never publish or upload; owner approval is required."
+      };
+      const system = "You are " + agent + " for Global Rise Media and the future Global Rise Play OTT brand. " + (instructions[agent] || instructions["AI Manager"]) + " Be concise, practical and transparent about limitations. Output in the language requested by the user; otherwise use simple Hindi guidance with English deliverables when appropriate. Public publishing always requires explicit owner approval.";
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
+        method:"POST",
+        headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
+        body:JSON.stringify({ systemInstruction:{ parts:[{text:system}] }, contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ temperature:0.6, maxOutputTokens:4096 } })
+      });
+      const data = await response.json();
+      if (!response.ok) return send(res, response.status, { error:data.error?.message || "Gemini API request failed", providerCode:data.error?.status || null });
+      const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\n").trim();
+      return send(res, 200, { ok:true, agent, model:MODEL, output, usage:data.usageMetadata || null });
+    } catch (err) { return send(res, 500, { error:err.message || "Server error" }); }
+  }
+  if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error:"Method not allowed" });
+  let pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+  const target = path.resolve(ROOT, "." + pathname);
+  if (!target.startsWith(ROOT + path.sep) && target !== path.join(ROOT,"index.html")) return send(res, 403, {error:"Forbidden"});
+  fs.readFile(target, "utf8", (err, content) => {
+    if (err) return send(res, 404, "Not found", "text/plain; charset=utf-8");
+    if (target.endsWith("index.html")) {
+      const widget = `
+<section class="panel" id="geminiAgentPanel" style="margin-top:22px">
+ <h2>Gemini AI — Live Agent Console</h2>
+ <p>Google Gemini Free Tier के साथ छह एजेंटों को काम दें। API key केवल Railway server पर रहती है, ब्राउज़र या GitHub में नहीं।</p>
+ <div class="field"><label for="gemAgent">Choose agent</label><select id="gemAgent"><option>AI Manager</option><option>Global Research</option><option>Script Writer</option><option>Voice Studio</option><option>Video Studio</option><option>Publishing Desk</option></select></div>
+ <div class="field"><label for="gemPrompt">Task / topic</label><textarea id="gemPrompt" placeholder="उदाहरण: भारत में AI शिक्षा पर 6 मिनट की वीडियो स्क्रिप्ट बनाओ। तथ्य न गढ़ना।"></textarea></div>
+ <button id="gemRun" type="button">Run Gemini Agent</button>
+ <div class="field"><label>Agent response</label><div id="gemOutput" class="result" aria-live="polite">Gemini agent response will appear here.</div></div>
+ <div id="gemStatus" class="status" aria-live="polite">Checking Gemini connection…</div>
+ <p class="foot">Free Tier quotas and model availability are controlled by Google. Do not enter passwords or private personal data. Publishing is not connected.</p>
+</section>
+<script>
+(async()=>{
+ const $=id=>document.getElementById(id), status=$("gemStatus"), run=$("gemRun");
+ try{const h=await fetch("/api/health").then(r=>r.json());status.textContent=h.configured?"Gemini server connected · "+h.model:"Server ready; add GEMINI_API_KEY in Railway Variables to activate.";
+ }catch(e){status.textContent="Gemini server status unavailable.";}
+ run.addEventListener("click",async()=>{
+  const prompt=$("gemPrompt").value.trim();if(!prompt){$("gemOutput").textContent="पहले task या topic लिखें।";return;}
+  run.disabled=true;run.textContent="Working…";status.textContent="Gemini agent काम कर रहा है…";$("gemOutput").textContent="कृपया प्रतीक्षा करें।";
+  try{const r=await fetch("/api/generate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({agent:$("gemAgent").value,prompt})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Request failed");$("gemOutput").textContent=d.output||"No text returned.";status.textContent="Completed · "+d.agent+" · "+d.model;}
+  catch(e){$("gemOutput").textContent=e.message;status.textContent="Gemini request could not be completed.";}
+  finally{run.disabled=false;run.textContent="Run Gemini Agent";}
+ });
+})();
+</script>`;
+      content = content.replace("</body>", widget + "\\n</body>");
+    }
+    send(res, 200, content, MIME[path.extname(target)] || "application/octet-stream");
+  });
+});
+server.listen(PORT, "0.0.0.0", () => console.log("Global Rise AI server listening on " + PORT));
