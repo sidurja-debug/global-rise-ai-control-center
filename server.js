@@ -36,6 +36,46 @@ const server = http.createServer(async (req, res) => {
     ];
     return send(res, 200, { ok:true, integrations, note:"Readiness only; no generation or publishing is started." });
   }
+  if (req.method === "POST" && url.pathname === "/api/fal/video") {
+    const falKey = process.env.FAL_KEY || process.env.FAL_API_KEY;
+    if (!falKey) return send(res, 503, { error:"fal.ai API key is not configured. Add FAL_KEY securely in Railway Variables." });
+    if (!process.env.GLOBAL_RISE_OWNER_TOKEN) return send(res, 503, { error:"Owner protection is not configured. Add GLOBAL_RISE_OWNER_TOKEN securely in Railway Variables before enabling paid media generation." });
+    try {
+      const body = await readBody(req);
+      if (String(body.ownerToken || "") !== process.env.GLOBAL_RISE_OWNER_TOKEN) return send(res, 401, { error:"Owner token is incorrect." });
+      const prompt = String(body.prompt || "").trim();
+      const duration = Math.min(15, Math.max(2, Number(body.duration) || 5));
+      const resolution = ["480P","768P","1080P"].includes(body.resolution) ? body.resolution : "768P";
+      if (!prompt) return send(res, 400, { error:"Enter a video prompt first." });
+      if (prompt.length > 50000) return send(res, 413, { error:"Prompt is too long." });
+      const response = await fetch("https://queue.fal.run/minimax/h3-max/text-to-video", {
+        method:"POST",
+        headers:{ "authorization":"Key " + falKey, "content-type":"application/json" },
+        body:JSON.stringify({ prompt, duration, resolution, aspect_ratio:"16:9", prompt_expansion_mode:"balanced", enable_safety_checker:true, sync_mode:false })
+      });
+      const data = await response.json();
+      if (!response.ok) return send(res, response.status, { error:data.detail || data.error || "fal.ai could not accept the video request.", providerType:data.type || null });
+      return send(res, 202, { ok:true, provider:"fal.ai", model:"H3 Max Text to Video", duration, requestId:data.request_id, statusUrl:"/api/fal/video/" + data.request_id, message:"fal.ai accepted the request. Generation may use paid credits." });
+    } catch (err) { return send(res, 500, { error:err.message || "fal.ai submission failed." }); }
+  }
+  const falVideoMatch = url.pathname.match(/^\\/api\\/fal\\/video\\/([0-9a-f-]{36})$/i);
+  if (req.method === "GET" && falVideoMatch) {
+    const falKey = process.env.FAL_KEY || process.env.FAL_API_KEY;
+    if (!falKey) return send(res, 503, { error:"fal.ai API key is not configured." });
+    if (!process.env.GLOBAL_RISE_OWNER_TOKEN || url.searchParams.get("ownerToken") !== process.env.GLOBAL_RISE_OWNER_TOKEN) return send(res, 401, { error:"Owner token is incorrect." });
+    try {
+      const id = falVideoMatch[1];
+      const base = "https://queue.fal.run/minimax/h3-max/requests/" + id;
+      const statusResponse = await fetch(base + "/status", { headers:{ "authorization":"Key " + falKey } });
+      const status = await statusResponse.json();
+      if (!statusResponse.ok) return send(res, statusResponse.status, { error:status.detail || "Could not read fal.ai job status." });
+      if (status.status !== "COMPLETED") return send(res, 200, { ok:true, status:status.status, queuePosition:status.queue_position ?? null });
+      const resultResponse = await fetch(base, { headers:{ "authorization":"Key " + falKey } });
+      const result = await resultResponse.json();
+      if (!resultResponse.ok) return send(res, resultResponse.status, { error:result.detail || "fal.ai result could not be retrieved." });
+      return send(res, 200, { ok:true, status:"COMPLETED", videoUrl:result.video?.url || null, result });
+    } catch (err) { return send(res, 500, { error:err.message || "fal.ai status check failed." }); }
+  }
   if (req.method === "GET" && url.pathname === "/api/self-test") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { ok:false, error:"GEMINI_API_KEY is missing" });
     try {
