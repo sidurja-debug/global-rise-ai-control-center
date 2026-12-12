@@ -64,16 +64,22 @@ async function executeWorkflow(job, config) {
         response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cloudflareAccountId) + "/ai/run/" + String(cloudflareModel).split("/").map(encodeURIComponent).join("/"), {
           method:"POST", signal:controller.signal,
           headers:{ "content-type":"application/json", "authorization":"Bearer " + cloudflareApiToken },
-          body:JSON.stringify({ messages:[{role:"system",content:"You are the " + agent + " agent in Global Rise AI. Follow the assigned task precisely. Respond in " + language + "."},{role:"user",content:prompt}], max_tokens: agent === "Script Writer" ? Math.min(8192, Math.max(1800, Math.round(targetWords * 1.8))) : agent === "Video Studio" ? 1500 : 900, temperature:0.45 })
+          body:JSON.stringify({ messages:[{role:"system",content:"You are the " + agent + " agent in Global Rise AI. Follow the assigned task precisely. Respond in " + language + "."},{role:"user",content:prompt}], max_completion_tokens: agent === "Script Writer" ? Math.min(8192, Math.max(1800, Math.round(targetWords * 1.8))) : agent === "Video Studio" ? 1500 : 900, temperature:0.45, chat_template_kwargs:{enable_thinking:false,clear_thinking:true} })
         });
         data = await response.json();
         if (!response.ok || data.success === false) {
           const msg = data.errors?.map(x=>x.message).join("; ") || data.error || "Cloudflare Workers AI request failed";
           const error = new Error(msg); error.providerCode = "CLOUDFLARE_ERROR"; error.status = response.status; throw error;
         }
-        const output = data.result?.response || data.result?.output || data.result?.choices?.[0]?.message?.content || "";
-        if (!String(output).trim()) throw new Error(agent + " returned no text from Cloudflare Workers AI.");
-        return { agent, output:String(output).trim(), usage:data.result?.usage || null, provider:"Cloudflare Workers AI" };
+        const result = data.result || {};
+        const choice = result.choices?.[0] || data.choices?.[0] || {};
+        const message = choice.message || {};
+        const output = result.response || result.output || message.content || choice.text || result.generated_text || data.response || data.output || "";
+        if (!String(output || "").trim()) {
+          const shape = JSON.stringify({topKeys:Object.keys(data||{}),resultKeys:Object.keys(result||{}),choiceKeys:Object.keys(choice||{}),messageKeys:Object.keys(message||{}),finishReason:choice.finish_reason||null,reasoningPresent:!!(message.reasoning_content||message.reasoning)});
+          throw new Error(agent + " returned no text from Cloudflare Workers AI. Response shape: " + shape);
+        }
+        return { agent, output:String(output).trim(), usage:result.usage || data.usage || null, provider:"Cloudflare Workers AI" };
       } else {
         response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
           method:"POST", signal:controller.signal,
