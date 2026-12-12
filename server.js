@@ -176,6 +176,25 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok:true, agent, model:MODEL, output, usage:data.usageMetadata || null });
     } catch (err) { return send(res, 500, { error:err.message || "Server error" }); }
   }
+  // Authenticated assistant bridge: lets an authorized orchestration client start the native six-agent workflow.
+  if (req.method === "POST" && url.pathname === "/api/assistant/run") {
+    const expected = process.env.GLOBAL_RISE_ASSISTANT_TOKEN || "";
+    const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    if (!expected || !supplied || expected.length !== supplied.length || !require("node:crypto").timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))) {
+      return send(res, 401, { error:"Unauthorized assistant bridge." });
+    }
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured." });
+    try {
+      const body = await readBody(req);
+      const result = startFullWorkflow({
+        topic: String(body.topic || "AI कैसे दुनिया बदल रहा है और आम इंसान इससे क्या सीखकर फायदा उठा सकता है?").slice(0,1200),
+        duration: Number(body.duration || 8),
+        audience: String(body.audience || "Hindi-speaking viewers in India and worldwide").slice(0,500),
+        languages: String(body.languages || "Hindi").slice(0,300)
+      }, { apiKey:process.env.GEMINI_API_KEY, model:MODEL });
+      return send(res, 202, { ok:true, accepted:true, jobId:result.jobId, statusUrl:"/api/full-workflow/" + result.jobId, message:"Assistant bridge accepted the native six-agent workflow." });
+    } catch (err) { return send(res, err.status || 400, { error:err.message || "Assistant workflow request failed." }); }
+  }
   if (req.method === "POST" && url.pathname === "/api/full-workflow") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured." });
     try {
