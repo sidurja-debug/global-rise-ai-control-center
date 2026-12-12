@@ -1,0 +1,12 @@
+{
+  "name": "global-rise-ai-control-center",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Global Rise AI secure Gemini API backend",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
