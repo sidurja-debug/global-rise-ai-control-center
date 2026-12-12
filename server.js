@@ -216,10 +216,12 @@ const server = http.createServer(async (req, res) => {
       let response,data,raw="";
       if(aiConfig.provider==="cloudflare") {
         const modelPath=String(aiConfig.cloudflareModel).split("/").map(encodeURIComponent).join("/");
-        response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(aiConfig.cloudflareAccountId)+"/ai/run/"+modelPath,{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+aiConfig.cloudflareApiToken},body:JSON.stringify({messages:[{role:"system",content:"Return only valid JSON matching the requested schema. Do not include markdown."},{role:"user",content:prompt}],max_tokens:2500,temperature:0.35})});
+        response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(aiConfig.cloudflareAccountId)+"/ai/run/"+modelPath,{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+aiConfig.cloudflareApiToken},body:JSON.stringify({messages:[{role:"system",content:"Return only valid JSON matching the requested schema. Do not include markdown."},{role:"user",content:prompt}],max_completion_tokens:1800,temperature:0.35,chat_template_kwargs:{enable_thinking:false,clear_thinking:true}})});
         data=await response.json();
         if(!response.ok||data.success===false) return send(res,response.status,{error:data.errors?.map(x=>x.message).join("; ")||data.error||"Cloudflare topic research failed."});
-        raw=String(data.result?.response||data.result?.output||data.result?.choices?.[0]?.message?.content||"").trim();
+        const result=data.result||{}, choice=result.choices?.[0]||data.choices?.[0]||{};
+        raw=String(result.response||result.output||choice.message?.content||choice.text||result.generated_text||data.response||data.output||"").trim();
+        if(!raw) return send(res,502,{error:"Cloudflare topic research returned no text. Response fields: "+Object.keys(data||{}).join(",")+"; result fields: "+Object.keys(result||{}).join(",")});
       } else {
         response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(aiConfig.model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":aiConfig.apiKey},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:2500,responseMimeType:"application/json"}})});
         data=await response.json();
