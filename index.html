@@ -36,6 +36,26 @@ h1{font-size:clamp(32px,6vw,54px);line-height:1.06;margin:36px 0 12px}h1 span{co
 <div class="note" style="margin-top:16px">Publishing is not automatic. Keep final upload and public posting behind your approval.</div>
 </section>
 <p class="foot">Global Rise AI · Built as a foundation for Global Rise Media. Live AI services, secure backend, media rendering and channel integrations must be connected before autonomous production is available.</p>
+
+<section class="panel" style="margin-top:20px">
+<h2>Global Rise AI — Video Production Pack (5–8 minutes)</h2>
+<p>यह local production planner है। यह अभी live AI research, voice या video rendering नहीं करता; लेकिन छह एजेंटों के लिए पूरी production checklist और timeline तैयार करता है।</p>
+<div class="field"><label for="grTopic">Video topic</label><input id="grTopic" placeholder="Enter video topic"></div>
+<div class="field"><label for="grAngle">Main message</label><textarea id="grAngle" placeholder="What should viewers learn?"></textarea></div>
+<div class="field"><label for="grDuration">Duration</label><select id="grDuration"><option>5</option><option selected>6</option><option>7</option><option>8</option></select></div>
+<div class="field"><label for="grRegions">Regions</label><input id="grRegions" value="USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America"></div>
+<div class="field"><label for="grLanguages">Languages</label><input id="grLanguages" value="English master, Hindi guidance, local language adaptations"></div>
+<button id="grBuild">Create production pack</button><button id="grCopy" type="button">Copy pack</button><button id="grDownload" type="button">Download TXT</button>
+<div class="field"><label>Production pack</label><div id="grOutput" class="result" aria-live="polite">Your production pack will appear here.</div></div>
+<div class="note">Fact-check all claims and clear media rights. Publishing stays disabled until you approve it.</div>
+</section>
+<script>
+(()=>{const $=id=>document.getElementById(id);let pack="";
+$("grBuild").addEventListener("click",()=>{const topic=$("grTopic").value.trim();if(!topic){$("grOutput").textContent="Please enter a topic.";return;}const n=Number($("grDuration").value),sections=[["Opening hook","Question or verified fact; explain why it matters."],["Context","Define the topic and essential background."],["How it works","Explain the process in simple steps with an example."],["Evidence and impact","Add verified examples, source names, dates and figures."],["Global perspectives","Compare regional effects fairly; avoid stereotypes."],["What happens next","Explain opportunities, risks, uncertainties and takeaway."]];const mins=n,chunk=Math.floor(n*60/sections.length);let t=["GLOBAL RISE AI — PRODUCTION PACK","Topic: "+topic,"Core message: "+$("grAngle").value,"Duration: "+n+" minutes","Regions: "+$("grRegions").value,"Languages: "+$("grLanguages").value,"","SCRIPT TIMELINE"];sections.forEach((s,i)=>{const a=i*chunk,b=(i===5?n*60:(i+1)*chunk);const stamp=x=>String(Math.floor(x/60)).padStart(2,"0")+":"+String(x%60).padStart(2,"0");t.push("",stamp(a)+"–"+stamp(b)+" | "+s[0],s[1],"Narration: [Write and fact-check this section; do not invent quotes or statistics.]","Visuals: [Use licensed footage, original graphics or cleared images.]");});t.push("","AGENT 1 — AI MANAGER","Track stages: research → script → voice → edit → review → approval.","","AGENT 2 — GLOBAL RESEARCH","Find primary and reputable sources. Log publisher, title, date and URL. Verify every claim, quote, figure and comparison. Note uncertainty and counter-evidence.","","AGENT 3 — SCRIPT WRITER","Write a strong first 10-second hook, natural transitions, accurate narration, title, description and chapter markers. Adapt language without changing meaning.","","AGENT 4 — VOICE STUDIO","Use clear international English, measured pace and pronunciation notes. Review translations with fluent speakers.","","AGENT 5 — VIDEO STUDIO","Prepare 16:9 edit, relevant B-roll, readable captions, balanced audio, source labels and a clear thumbnail. Watch the complete export.","","AGENT 6 — PUBLISHING DESK","Prepare platform metadata, chapters, tags, regional descriptions and a 30–60 second cut-down.","","FINAL OWNER APPROVAL","[ ] Sources verified  [ ] Script fact-checked  [ ] Media rights cleared","[ ] Voice and translations reviewed  [ ] Captions checked  [ ] Export watched","[ ] Title, description and thumbnail approved  [ ] Owner approves publishing","", "Note: this is a local structured production template, not an AI-generated script, recorded voice or rendered video."];pack=t.join("\n");$("grOutput").textContent=pack;});
+$("grCopy").addEventListener("click",async()=>{if(!pack)return;try{await navigator.clipboard.writeText(pack);$("grCopy").textContent="Copied";}catch(e){$("grCopy").textContent="Copy unavailable";}setTimeout(()=>$("grCopy").textContent="Copy pack",1200);});
+$("grDownload").addEventListener("click",()=>{if(!pack){$("grBuild").click();if(!pack)return;}const a=document.createElement("a"),u=URL.createObjectURL(new Blob([pack],{type:"text/plain"}));a.href=u;a.download="global-rise-production-pack.txt";a.click();URL.revokeObjectURL(u);});
+})();
+</script>
 </main>
 <script>
 const $=id=>document.getElementById(id);
