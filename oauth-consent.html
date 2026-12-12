@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1220"><title>Authorize Global Rise AI</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#142238;--line:#2b405c;--text:#f4f7fb;--muted:#a9b8ca;--accent:#69dfc6}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(circle at 85% 0,#1b3b56,transparent 38%),var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif;padding:20px}
+main{width:min(100%,560px);background:linear-gradient(145deg,#172840,#101b2c);border:1px solid var(--line);border-radius:20px;padding:26px;box-shadow:0 20px 70px #0005}
+.brand{color:var(--accent);font-weight:800;letter-spacing:.04em}h1{font-size:28px;margin:18px 0 8px}p,.muted{color:var(--muted)}label{display:block;font-weight:700;margin:18px 0 7px}input{width:100%;padding:13px;border:1px solid #3a506d;border-radius:10px;background:#091525;color:var(--text);font:inherit}button{padding:12px 16px;border:0;border-radius:10px;background:var(--accent);color:#08201d;font-weight:800;font:inherit;cursor:pointer;margin:12px 8px 0 0}button.secondary{background:#273a52;color:var(--text);border:1px solid #3a506d}button:disabled{opacity:.55;cursor:wait}.panel{border:1px solid var(--line);border-radius:12px;padding:14px;margin:16px 0}.scope{display:inline-block;background:#21364c;border-radius:20px;padding:4px 10px;margin:4px;font-size:13px}.status{margin-top:16px;white-space:pre-wrap;overflow-wrap:anywhere;color:#c7d5e5}.hidden{display:none}
+</style>
+</head>
+<body><main>
+<div class="brand">GLOBAL RISE AI</div>
+<h1>Authorize connection</h1>
+<p>This page lets you approve an AI application to connect to Global Rise AI. Review the requesting app and permissions before approving.</p>
+<section id="login" class="panel hidden">
+<strong>Sign in to continue</strong>
+<p>Enter the email address registered with this Supabase project. We will send a one-time sign-in link.</p>
+<label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+<button id="sendLink">Send secure sign-in link</button>
+</section>
+<section id="consent" class="panel hidden">
+<strong id="clientName">Application requests access</strong>
+<p id="clientDescription" class="muted"></p>
+<div><strong>Requested permissions</strong><div id="scopes"></div></div>
+<p class="muted">Only approve if you recognize this application. You can deny access.</p>
+<button id="approve">Approve access</button><button id="deny" class="secondary">Deny</button>
+</section>
+<div id="status" class="status" role="status" aria-live="polite">Loading secure authorization…</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(async()=>{
+ const SUPABASE_URL="https://kooendjxzvncpfcxwzkh.supabase.co";
+ const SUPABASE_KEY="sb_publishable_ghNRY9hvpdNccLRN2lC4-A_aatpZeqa";
+ const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+ const params=new URLSearchParams(location.search), authorizationId=params.get("authorization_id");
+ const $=id=>document.getElementById(id), status=$("status");
+ const login=$("login"), consent=$("consent");
+ const setStatus=(s)=>status.textContent=s;
+ if(!authorizationId){setStatus("Missing authorization request. Start the connection again from the requesting application.");return;}
+ const {data:{session},error:sessionError}=await client.auth.getSession();
+ if(sessionError){setStatus("Could not check your sign-in session: "+sessionError.message);return;}
+ if(!session){
+   login.classList.remove("hidden");
+   setStatus("Sign in is required before reviewing access.");
+   $("sendLink").addEventListener("click",async()=>{
+     const email=$("email").value.trim();if(!email){setStatus("Enter your email address.");return;}
+     $("sendLink").disabled=true;setStatus("Sending sign-in link…");
+     const redirectTo=location.origin+location.pathname+"?authorization_id="+encodeURIComponent(authorizationId);
+     const {error}=await client.auth.signInWithOtp({email,options:{emailRedirectTo:redirectTo}});
+     $("sendLink").disabled=false;
+     setStatus(error?"Could not send sign-in link: "+error.message:"Sign-in link sent. Open the email on this device, then return to this authorization page.");
+   });
+   return;
+ }
+ const {data:details,error}=await client.auth.oauth.getAuthorizationDetails(authorizationId);
+ if(error||!details){setStatus("Could not load authorization details: "+(error?.message||"Unknown error"));return;}
+ $("clientName").textContent=details.client?.name||"An application";
+ $("clientDescription").textContent=details.client?.description||"This application is requesting access to your Global Rise AI account.";
+ const scopeText=String(details.scope||"").trim();
+ const scopes=scopeText?scopeText.split(/\s+/):["No scopes listed"];
+ for(const s of scopes){const el=document.createElement("span");el.className="scope";el.textContent=s;$("scopes").append(el);}
+ consent.classList.remove("hidden");login.classList.add("hidden");setStatus("Review the application and choose Approve or Deny.");
+ $("approve").addEventListener("click",async()=>{
+   $("approve").disabled=true;$("deny").disabled=true;setStatus("Approving access…");
+   const result=await client.auth.oauth.approveAuthorization(authorizationId);
+   if(result.error){$("approve").disabled=false;$("deny").disabled=false;setStatus("Approval failed: "+result.error.message);return;}
+   if(result.data?.redirect_url){location.assign(result.data.redirect_url);return;}
+   setStatus("Approval completed, but no redirect URL was returned. Restart the connection.");
+ });
+ $("deny").addEventListener("click",async()=>{
+   $("approve").disabled=true;$("deny").disabled=true;setStatus("Denying access…");
+   const result=await client.auth.oauth.denyAuthorization(authorizationId);
+   if(result.error){$("approve").disabled=false;$("deny").disabled=false;setStatus("Denial failed: "+result.error.message);return;}
+   if(result.data?.redirect_url){location.assign(result.data.redirect_url);return;}
+   setStatus("Access denied. You may close this page.");
+ });
+})();
+</script></body></html>
