@@ -175,7 +175,7 @@ const server = http.createServer(async (req, res) => {
  <hr style="border-color:#26364d;margin:22px 0">
  <h2>Voice Studio — Professional Long-form Narration</h2>
  <p>ElevenLabs v4 expressive narration. Designed for 15–60 minute voiceovers; long-form limit 100,000 characters. Generation requires your ElevenLabs API key and voice ID in secure Railway variables. Paid usage may apply.</p>
- <div class="field"><label for="grVoiceId">ElevenLabs Voice ID (optional if saved in Railway)</label><input id="grVoiceId" placeholder="Paste a voice ID from your ElevenLabs account"></div>
+ <div class="field"><label for="grVoiceId">Choose narrator voice</label><select id="grVoiceId"><option value="">Choose a saved voice</option><option value="iWNf11sz1GrUE4ppxTOL">Voice 1</option><option value="zmh5xhBvMzqR4ZlXgcgL">Voice 2</option><option value="hpp4J3VqNfWAUOO0d1Us">Voice 3</option><option value="7qBNUtXRGP0jPi0H4r8k">Voice 4</option></select><p class="foot">Choose one of your saved ElevenLabs voices. Labels can be renamed Male/Female after identifying each voice.</p></div>
  <div class="field"><label for="grVoiceScript">Approved narration script</label><textarea id="grVoiceScript" style="min-height:220px" placeholder="Paste the final narration script here (up to 100,000 characters)."></textarea></div>
  <button id="grMakeVoice" type="button">Generate professional MP3 voiceover</button>
  <div id="grVoiceStatus" class="status" aria-live="polite"></div>
