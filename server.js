@@ -29,7 +29,7 @@ async function verifySupabaseMcpToken(token) {
     const now = Math.floor(Date.now() / 1000);
     if (claims.iss !== issuer || Number(claims.exp) <= now || Number(claims.nbf || 0) > now) return false;
     const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (!aud.includes(PUBLIC_ORIGIN + "/mcp") || !claims.sub || !claims.client_id) return false;
+    if (!(aud.includes(PUBLIC_ORIGIN + "/mcp") || (aud.includes("authenticated") && typeof claims.client_id === "string" && claims.client_id.length > 0)) || !claims.sub || !claims.client_id) return false;
     const jwksResponse = await fetch(issuer + "/.well-known/jwks.json", {headers:{"accept":"application/json"}});
     if (!jwksResponse.ok) return false;
     const jwks = await jwksResponse.json();
