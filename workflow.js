@@ -61,7 +61,7 @@ async function executeWorkflow(job, config) {
     let response, data;
     try {
       if (provider === "cloudflare") {
-        response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cloudflareAccountId) + "/ai/run/" + encodeURIComponent(cloudflareModel), {
+        response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cloudflareAccountId) + "/ai/run/" + String(cloudflareModel).split("/").map(encodeURIComponent).join("/"), {
           method:"POST", signal:controller.signal,
           headers:{ "content-type":"application/json", "authorization":"Bearer " + cloudflareApiToken },
           body:JSON.stringify({ messages:[{role:"system",content:"You are the " + agent + " agent in Global Rise AI. Follow the assigned task precisely. Respond in " + language + "."},{role:"user",content:prompt}], max_tokens: agent === "Script Writer" ? 8192 : 2048, temperature:0.55 })
