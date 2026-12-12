@@ -152,6 +152,24 @@ const server = http.createServer(async (req, res) => {
  <div class="field"><label>Complete six-agent output</label><div id="grAllOutput" class="result" aria-live="polite">Your complete production package will appear here.</div></div>
  <button id="grAllDownload" type="button" style="display:none">Download production package</button>
  <div id="grAllStatus" class="status" aria-live="polite"></div> <p class="foot">Free Tier quotas and model availability are controlled by Google. Do not enter passwords or private personal data. Publishing is not connected.</p>
+ <hr style="border-color:#26364d;margin:22px 0">
+ <h2>Global Rise Media — Media Studio Handoff</h2>
+ <p>यहाँ से अपने तैयार script और production package को editing desk तक ले जाएँ। ये verified workspace links हैं; dashboard से external editor की direct API automation अभी configured नहीं है।</p>
+ <div class="field" style="padding:14px;border:1px solid var(--line);border-radius:10px">
+  <h3>Descript — Existing video project</h3>
+  <p>आपका मौजूदा 49-second video composition Descript में उपलब्ध है। वहाँ editing और final export करें।</p>
+  <a href="https://web.descript.com/d0bc55c4-e6b1-4ec7-b68f-7584748de2a4/c9338" target="_blank" rel="noopener">Open Global Rise Media project in Descript</a>
+ </div>
+ <div class="field" style="padding:14px;border:1px solid var(--line);border-radius:10px">
+  <h3>Runway — Image Studio</h3>
+  <p>Connected workspace की जाँच में image generation उपलब्ध है, लेकिन video, speech और music generation अभी enabled नहीं हैं।</p>
+  <a href="https://app.runwayml.com/" target="_blank" rel="noopener">Open Runway workspace</a>
+ </div>
+ <div class="field" style="padding:14px;border:1px solid var(--line);border-radius:10px">
+  <h3>Publishing Desk — YouTube</h3>
+  <p>यह अभी title, description, tags और publishing checklist तैयार करता है। Dashboard से YouTube पर automatic upload अभी configured नहीं है; owner approval और OAuth connection आवश्यक हैं।</p>
+ </div>
+ <p class="foot">Integration status last checked: 12 Dec 2026. किसी paid generation या storage को आपकी अनुमति के बिना शुरू नहीं किया जाएगा।</p>
 </section>
 <script>
 (async()=>{
