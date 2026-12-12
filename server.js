@@ -177,6 +177,41 @@ const server = http.createServer(async (req, res) => {
     } catch (err) { return send(res, 502, {error:err.message || "Stock video download failed."}); }
   }
 
+  if (req.method === "GET" && url.pathname === "/api/topic-ideas") {
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, {error:"Gemini API key is not configured."});
+    try {
+      const feeds = [
+        "https://news.google.com/rss/search?q=(AI+OR+technology+OR+business+OR+science)+when:7d&hl=en-US&gl=US&ceid=US:en",
+        "https://news.google.com/rss/search?q=(AI+OR+technology+OR+business+OR+science)+when:7d&hl=en-IN&gl=IN&ceid=IN:en",
+        "https://news.google.com/rss/search?q=(inteligencia+artificial+OR+tecnologia+OR+negocios)+when:7d&hl=es-419&gl=MX&ceid=MX:es"
+      ];
+      const responses = await Promise.all(feeds.map(async url => {
+        const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),10000);
+        try { const r = await fetch(url,{signal:controller.signal,headers:{"user-agent":"GlobalRiseMediaTopicResearch/1.0"}}); if(!r.ok) return ""; return await r.text(); }
+        finally { clearTimeout(timer); }
+      }));
+      const decode = s => s.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)));
+      const tag = (xml,name) => { const m=xml.match(new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i")); return m?decode(m[1].replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]+>/g," ").trim()):""; };
+      const headlines=[];
+      for (const xml of responses) {
+        for (const match of xml.matchAll(/<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi)) {
+          const item=match[1], title=tag(item,"title"), url=tag(item,"link"), published=tag(item,"pubDate"), source=tag(item,"source");
+          if(title && /^https:\/\//i.test(url) && !headlines.some(x=>x.title===title)) headlines.push({title,url,published,source});
+        }
+      }
+      if(!headlines.length) return send(res,502,{error:"Live news headlines अभी उपलब्ध नहीं हैं। थोड़ी देर बाद फिर कोशिश करें।"});
+      const shortlist=headlines.slice(0,45);
+      const prompt = "You are Global Rise Media's Topic Research Agent. Use ONLY these current news RSS headlines as trend evidence. Select five useful, engaging, globally relevant video topics for a broad audience (USA, UK, Canada, Australia, Europe, Middle East, India, Africa and Latin America). Prefer topics with practical value, broad interest and enough evidence; avoid sensationalism and duplicate angles. Do not invent facts or claim a trend is proven beyond the supplied headlines. Return ONLY valid JSON: {\"ideas\":[{\"title\":\"video topic in simple Hindi\",\"why\":\"why this is timely, grounded in headlines\",\"angle\":\"specific practical video angle\",\"sourceIndexes\":[0,1]}]}. Use 2-4 sourceIndexes per idea, referencing exact zero-based indexes from the list.\nHEADLINES:\n"+shortlist.map((x,i)=>i+". "+x.title+" | "+x.source+" | "+x.published).join("\n");
+      const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(MODEL)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":process.env.GEMINI_API_KEY},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:2500,responseMimeType:"application/json"}})});
+      const data=await response.json();
+      if(!response.ok) return send(res,response.status,{error:data.error?.message||"Topic research AI failed."});
+      let raw=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
+      raw=raw.replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,"");
+      const parsed=JSON.parse(raw);
+      const ideas=(parsed.ideas||[]).slice(0,5).map(x=>({title:String(x.title||"").slice(0,220),why:String(x.why||"").slice(0,600),angle:String(x.angle||"").slice(0,400),sources:(Array.isArray(x.sourceIndexes)?x.sourceIndexes:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<shortlist.length).slice(0,4).map(i=>({title:shortlist[i].title,url:shortlist[i].url,source:shortlist[i].source}))})).filter(x=>x.title);
+      return send(res,200,{ok:true,ideas,headlineCount:shortlist.length,checkedAt:new Date().toISOString()});
+    } catch(err) { return send(res,502,{error:err.name==="AbortError"?"समाचार स्रोत से जवाब आने में समय लगा। फिर कोशिश करें।":err.message||"Topic research failed."}); }
+  }
   if (req.method === "POST" && url.pathname === "/api/free/voice") {
     try {
       const body = await readBody(req);
