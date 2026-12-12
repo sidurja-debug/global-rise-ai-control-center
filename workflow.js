@@ -64,7 +64,7 @@ async function executeWorkflow(job, config) {
         response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cloudflareAccountId) + "/ai/run/" + String(cloudflareModel).split("/").map(encodeURIComponent).join("/"), {
           method:"POST", signal:controller.signal,
           headers:{ "content-type":"application/json", "authorization":"Bearer " + cloudflareApiToken },
-          body:JSON.stringify({ messages:[{role:"system",content:"You are the " + agent + " agent in Global Rise AI. Follow the assigned task precisely. Respond in " + language + "."},{role:"user",content:prompt}], max_tokens: agent === "Script Writer" ? 8192 : 2048, temperature:0.55 })
+          body:JSON.stringify({ messages:[{role:"system",content:"You are the " + agent + " agent in Global Rise AI. Follow the assigned task precisely. Respond in " + language + "."},{role:"user",content:prompt}], max_tokens: agent === "Script Writer" ? Math.min(8192, Math.max(1800, Math.round(targetWords * 1.8))) : agent === "Video Studio" ? 1500 : 900, temperature:0.45 })
         });
         data = await response.json();
         if (!response.ok || data.success === false) {
@@ -105,19 +105,16 @@ async function executeWorkflow(job, config) {
       ["Video Studio","Create a storyboard for a 16:9 narrated explainer, with 18–24 scenes in order. For each scene give a short on-screen phrase and a visual idea that can be represented with original text/graphics or rights-cleared images. Include a thumbnail concept and captions guidance. Do not claim a rendered video exists.",()=>job.agents[2].output],
       ["Publishing Desk","Prepare a Hindi YouTube title, description, chapter suggestions (clearly estimated), search terms, hashtags and pinned comment. Do not upload or publish; owner approval is required.",()=>job.agents.slice(2,5).map(x=>x.agent+"\n"+x.output).join("\n\n")]
     ];
-    // Run independent agents in parallel to reduce total waiting time:
-    // Manager + Research, then Script, then Voice + Video, then Publishing.
-    update({ currentAgent:"AI Manager + Global Research", progress:5 });
-    const [manager, research] = await Promise.all([
+    // Three waves: run independent planning, research and script tasks together.
+    // This removes one serial model round-trip while keeping narration as the source for downstream agents.
+    update({ currentAgent:"AI Manager + Global Research + Script Writer", progress:5 });
+    const [manager, research, script] = await Promise.all([
       runAgent(tasks[0][0], tasks[0][1], tasks[0][2]()),
-      runAgent(tasks[1][0], tasks[1][1], tasks[1][2]())
+      runAgent(tasks[1][0], tasks[1][1], tasks[1][2]()),
+      runAgent(tasks[2][0], tasks[2][1], "")
     ]);
-    job.agents.push(manager, research);
-    update({ completedAgents:2, currentAgent:"Script Writer", progress:35 });
-
-    const script = await runAgent(tasks[2][0], tasks[2][1], tasks[2][2]());
-    job.agents.push(script);
-    update({ completedAgents:3, currentAgent:"Voice Studio + Video Studio", progress:60 });
+    job.agents.push(manager, research, script);
+    update({ completedAgents:3, currentAgent:"Voice Studio + Video Studio", progress:55 });
 
     const [voice, video] = await Promise.all([
       runAgent(tasks[3][0], tasks[3][1], tasks[3][2]()),
