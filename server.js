@@ -234,34 +234,18 @@ const server = http.createServer(async (req, res) => {
       return send(res,200,{ok:true,ideas,headlineCount:shortlist.length,checkedAt:new Date().toISOString()});
     } catch(err) { return send(res,502,{error:err.name==="AbortError"?"समाचार स्रोत से जवाब आने में समय लगा। फिर कोशिश करें।":err.message||"Topic research failed."}); }
   }
-  async function getFreePremadeVoices() {
-    if (!process.env.ELEVENLABS_API_KEY) throw new Error("Natural voice service is not configured.");
-    const r=await fetch("https://api.elevenlabs.io/v2/voices?category=premade&page_size=100",{
-      headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"accept":"application/json"}
-    });
-    const d=await r.json();
-    if(!r.ok) throw new Error(d.detail?.message||d.detail||"ElevenLabs voice list unavailable");
-    return (Array.isArray(d.voices)?d.voices:[])
-      .filter(v=>v.voice_id && v.category==="premade")
-      .map(v=>({id:v.voice_id,name:v.name||"Natural voice",labels:v.labels||{},
-        description:v.description||"",previewUrl:v.preview_url||null}));
-  }
+  const GLOBAL_RISE_DEFAULT_VOICE = {id:"JBFqnCBsd6RMkjVDRZzb",name:"George — Natural Narrator",labels:{accent:"British",gender:"male",use_case:"narration"}};
   if (req.method === "GET" && url.pathname === "/api/voice-options") {
-    try {
-      const voices=await getFreePremadeVoices();
-      return send(res,200,{ok:true,voices,source:"ElevenLabs premade voices",note:"Only premade voices are listed; Voice Library voices require a paid API plan."});
-    } catch(err) { return send(res,502,{error:err.message||"Voice list could not be loaded."}); }
+    return send(res,200,{ok:true,voices:[GLOBAL_RISE_DEFAULT_VOICE],source:"ElevenLabs default premade voice",note:"George is a default premade voice; Library voices are not used."});
   }
   if (req.method === "POST" && url.pathname === "/api/free/voice") {
     try {
       const body=await readBody(req);
       const text=String(body.text||"").trim().slice(0,10000);
-      const voiceId=String(body.voiceId||"");
+      const voiceId=String(body.voiceId||GLOBAL_RISE_DEFAULT_VOICE.id);
       if(!text) return send(res,400,{error:"Narration text is required."});
-      if(!voiceId) return send(res,400,{error:"Please choose a natural voice."});
-      const voices=await getFreePremadeVoices();
-      const chosen=voices.find(v=>v.id===voiceId);
-      if(!chosen) return send(res,400,{error:"यह आवाज़ Free API सूची में उपलब्ध नहीं है। सूची से दूसरी आवाज़ चुनें।"});
+      if(voiceId!==GLOBAL_RISE_DEFAULT_VOICE.id) return send(res,400,{error:"Please select the built-in Free API narrator."});
+      if(!process.env.ELEVENLABS_API_KEY) return send(res,503,{error:"Natural voice service is not configured."});
       const response=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
         method:"POST",
         headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"content-type":"application/json","accept":"audio/mpeg"},
