@@ -4,7 +4,6 @@ const { randomUUID } = require("node:crypto");
 const jobs = new Map();
 const MAX_JOBS = 40;
 const JOB_TTL_MS = 6 * 60 * 60 * 1000;
-const STAGES = ["AI Manager","Global Research","Script Writer","Voice Studio","Video Studio","Publishing Desk"];
 
 function pruneJobs() {
   const now = Date.now();
@@ -22,22 +21,25 @@ function getFullWorkflow(id) {
 }
 function startFullWorkflow(body, config) {
   const topic = String(body.topic || "").trim();
-  const audience = String(body.audience || "USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America").trim().slice(0,1000);
-  const languages = String(body.languages || "English master, Hindi guidance, Spanish, Arabic, French, Portuguese").trim().slice(0,1000);
-  const duration = Math.min(60, Math.max(1, Number(body.duration) || 15));
+  const audience = String(body.audience || "India and Hindi-speaking viewers worldwide").trim().slice(0,1000);
+  const languages = String(body.languages || "Hindi").trim().slice(0,1000);
+  const language = String(body.language || "Hindi").trim().slice(0,40);
+  const duration = Math.min(60, Math.max(1, Number(body.duration) || 8));
   if (!topic) { const e = new Error("Please enter a video topic."); e.status = 400; throw e; }
   if (topic.length > 5000) { const e = new Error("Topic is too long (maximum 5,000 characters)."); e.status = 413; throw e; }
-  if (!Number.isFinite(Number(body.duration || 15))) { const e = new Error("Duration must be a number."); e.status = 400; throw e; }
+  if (!Number.isFinite(Number(body.duration || 8))) { const e = new Error("Duration must be a number."); e.status = 400; throw e; }
 
+  const wordsPerMinute = /^hi|hindi/i.test(language) ? 125 : 145;
+  const targetWords = Math.round(duration * wordsPerMinute);
   pruneJobs();
   const jobId = randomUUID();
-  const job = { ok:true, jobId, status:"queued", progress:0, currentAgent:null, completedAgents:0, agentCount:6, topic, duration, targetWords:Math.round(duration*145), model:config.model, agents:[], output:"", error:null, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), updatedAtMs:Date.now() };
+  const job = { ok:true, jobId, status:"queued", progress:0, currentAgent:null, completedAgents:0, agentCount:6, topic, duration, language, targetWords, model:config.model, agents:[], output:"", error:null, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), updatedAtMs:Date.now() };
   jobs.set(jobId, job);
-  setImmediate(() => executeWorkflow(job, { ...config, topic, audience, languages }));
+  setImmediate(() => executeWorkflow(job, { ...config, topic, audience, languages, language }));
   return { jobId };
 }
 async function executeWorkflow(job, config) {
-  const { topic, audience, languages, duration, apiKey, model } = config;
+  const { topic, audience, languages, duration, language, apiKey, model } = config;
   const targetWords = job.targetWords;
   const update = (patch) => { Object.assign(job, patch, { updatedAt:new Date().toISOString(), updatedAtMs:Date.now() }); };
   async function runAgent(agent, task, context) {
@@ -45,13 +47,15 @@ async function executeWorkflow(job, config) {
       "You are the " + agent + " agent in Global Rise AI. Perform ONLY your assigned role.",
       "Project topic: " + topic,
       "Target audience: " + audience,
+      "Required output language: " + language + ". Write all viewer-facing narration and metadata in this language unless a field explicitly asks for English.",
       "Language plan: " + languages,
-      "Target video runtime: " + duration + " minutes. Target approximately " + targetWords + " spoken words. For long videos, write a complete, detailed narration and do not compress into an outline.",
+      "Target video runtime: " + duration + " minutes. Target approximately " + targetWords + " spoken words. Aim for natural spoken pacing; do not compress a long video into an outline.",
       "Your task: " + task,
-      context ? "Approved upstream work to use:\\n" + context : "",
+      context ? "Approved upstream work to use:\n" + context : "",
       "Be accurate. Do not invent sources, URLs, dates, statistics, quotes, or completed actions.",
+      "No live web search is available in this backend. Separate established general knowledge from claims that require current verification.",
       "If live verification, audio generation, video rendering, or publishing is unavailable, state that plainly. Return useful, production-ready work."
-    ].filter(Boolean).join("\\n\\n");
+    ].filter(Boolean).join("\n\n");
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 120000);
     let response, data;
@@ -59,7 +63,7 @@ async function executeWorkflow(job, config) {
       response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
         method:"POST", signal:controller.signal,
         headers:{ "content-type":"application/json", "x-goog-api-key":apiKey },
-        body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 16384 : 4096, temperature:0.6 } })
+        body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 16384 : 4096, temperature:0.55 } })
       });
       data = await response.json();
     } catch (err) {
@@ -71,19 +75,19 @@ async function executeWorkflow(job, config) {
       error.status = response.status;
       throw error;
     }
-    const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\\n").trim();
+    const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\n").trim();
     if (!output) throw new Error(agent + " returned no text. Gemini may have stopped because of a safety or output limit.");
     return { agent, output, usage:data.usageMetadata || null };
   }
   try {
     update({ status:"running" });
     const tasks = [
-      ["AI Manager","Create the editorial brief, audience angle, success criteria, sequence of work, and risks. Do not write the full script yet.",()=>""],
-      ["Global Research","Create a research brief. Separate stable background knowledge from claims that need current primary-source verification. Live web research is not available in this backend; do not fabricate citations.",()=>job.agents[0].output],
-      ["Script Writer","Write the complete English narration for about " + duration + " minutes: approximately " + targetWords + " spoken words, excluding headings and scene notes. Include a strong hook, clear transitions, and scene cues. Do not replace it with an outline.",()=>job.agents.slice(0,2).map(x=>x.agent+"\\n"+x.output).join("\\n\\n")],
-      ["Voice Studio","Prepare a voice-production sheet for the approved script: delivery, pacing, pronunciation, pauses, emotion, and translation guidance. Do not claim an audio file was generated.",()=>job.agents[2].output],
-      ["Video Studio","Create a scene-by-scene production plan matched to the script, with visuals, B-roll ideas, on-screen text, caption notes, thumbnail concept, music-rights cautions, and edit timing. Do not claim a rendered video exists.",()=>job.agents[2].output],
-      ["Publishing Desk","Prepare YouTube title options, description, estimated chapters, tags, hashtags, pinned comment, Shorts cutdown, and localization checklist. Do not upload or publish; owner approval is required.",()=>job.agents.slice(2,5).map(x=>x.agent+"\\n"+x.output).join("\\n\\n")]
+      ["AI Manager","Create the editorial brief, viewer promise, story arc, success criteria, six-agent assignments and production risks. Do not write the full narration.",()=>""],
+      ["Global Research","Prepare a research brief using stable, widely established knowledge. Identify any current statistics, named reports or recent claims that must be independently checked before publication. Do not fabricate citations or pretend to have browsed.",()=>job.agents[0].output],
+      ["Script Writer","Write a complete, engaging spoken narration for an approximately " + duration + "-minute video in " + language + ". Aim for about " + targetWords + " spoken words. Begin with the exact marker === NARRATION START ===, then provide narration only (no headings, scene directions, bullets or stage notes), and finish with === NARRATION END ===. After that marker, add a short section called EDITOR NOTES with scene suggestions. Make it sound natural when read aloud. Avoid unsupported current statistics.",()=>job.agents.slice(0,2).map(x=>x.agent+"\n"+x.output).join("\n\n")],
+      ["Voice Studio","Prepare a practical voice-production sheet for the narration: language/accent, clear pacing, pauses, pronunciation and emotional delivery. The current zero-cost local voice engine may sound synthetic; do not claim a studio-quality cloned voice or an audio file exists.",()=>job.agents[2].output],
+      ["Video Studio","Create a storyboard for a 16:9 narrated explainer, with 18–24 scenes in order. For each scene give a short on-screen phrase and a visual idea that can be represented with original text/graphics or rights-cleared images. Include a thumbnail concept and captions guidance. Do not claim a rendered video exists.",()=>job.agents[2].output],
+      ["Publishing Desk","Prepare a Hindi YouTube title, description, chapter suggestions (clearly estimated), search terms, hashtags and pinned comment. Do not upload or publish; owner approval is required.",()=>job.agents.slice(2,5).map(x=>x.agent+"\n"+x.output).join("\n\n")]
     ];
     for (let i=0;i<tasks.length;i++) {
       const [agent, task, context] = tasks[i];
@@ -92,8 +96,8 @@ async function executeWorkflow(job, config) {
       job.agents.push(result);
       update({ completedAgents:job.agents.length, progress:Math.round(((i+1)/tasks.length)*100) });
     }
-    const output = job.agents.map((x,i)=>(i+1)+". "+x.agent.toUpperCase()+"\\n\\n"+x.output).join("\\n\\n========================================\\n\\n")
-      + "\\n\\nOWNER REVIEW\\nVerify current facts and sources, check translation quality and media rights, render and review the final video, then obtain explicit owner approval before publishing.";
+    const output = job.agents.map((x,i)=>(i+1)+". "+x.agent.toUpperCase()+"\n\n"+x.output).join("\n\n========================================\n\n")
+      + "\n\nOWNER REVIEW\nVerify current facts and sources, check media rights and captions, review the rendered video, then obtain explicit owner approval before publishing.";
     update({ status:"completed", currentAgent:null, output, completedAt:new Date().toISOString() });
     console.log("Global Rise six-agent workflow completed: " + job.jobId);
   } catch (err) {
