@@ -89,13 +89,30 @@ async function executeWorkflow(job, config) {
       ["Video Studio","Create a storyboard for a 16:9 narrated explainer, with 18–24 scenes in order. For each scene give a short on-screen phrase and a visual idea that can be represented with original text/graphics or rights-cleared images. Include a thumbnail concept and captions guidance. Do not claim a rendered video exists.",()=>job.agents[2].output],
       ["Publishing Desk","Prepare a Hindi YouTube title, description, chapter suggestions (clearly estimated), search terms, hashtags and pinned comment. Do not upload or publish; owner approval is required.",()=>job.agents.slice(2,5).map(x=>x.agent+"\n"+x.output).join("\n\n")]
     ];
-    for (let i=0;i<tasks.length;i++) {
-      const [agent, task, context] = tasks[i];
-      update({ currentAgent:agent, progress:Math.round((i/tasks.length)*100) });
-      const result = await runAgent(agent, task, context());
-      job.agents.push(result);
-      update({ completedAgents:job.agents.length, progress:Math.round(((i+1)/tasks.length)*100) });
-    }
+    // Run independent agents in parallel to reduce total waiting time:
+    // Manager + Research, then Script, then Voice + Video, then Publishing.
+    update({ currentAgent:"AI Manager + Global Research", progress:5 });
+    const [manager, research] = await Promise.all([
+      runAgent(tasks[0][0], tasks[0][1], tasks[0][2]()),
+      runAgent(tasks[1][0], tasks[1][1], tasks[1][2]())
+    ]);
+    job.agents.push(manager, research);
+    update({ completedAgents:2, currentAgent:"Script Writer", progress:35 });
+
+    const script = await runAgent(tasks[2][0], tasks[2][1], tasks[2][2]());
+    job.agents.push(script);
+    update({ completedAgents:3, currentAgent:"Voice Studio + Video Studio", progress:60 });
+
+    const [voice, video] = await Promise.all([
+      runAgent(tasks[3][0], tasks[3][1], tasks[3][2]()),
+      runAgent(tasks[4][0], tasks[4][1], tasks[4][2]())
+    ]);
+    job.agents.push(voice, video);
+    update({ completedAgents:5, currentAgent:"Publishing Desk", progress:85 });
+
+    const publishing = await runAgent(tasks[5][0], tasks[5][1], tasks[5][2]());
+    job.agents.push(publishing);
+    update({ completedAgents:6, progress:100 });
     const output = job.agents.map((x,i)=>(i+1)+". "+x.agent.toUpperCase()+"\n\n"+x.output).join("\n\n========================================\n\n")
       + "\n\nOWNER REVIEW\nVerify current facts and sources, check media rights and captions, review the rendered video, then obtain explicit owner approval before publishing.";
     update({ status:"completed", currentAgent:null, output, completedAt:new Date().toISOString() });
