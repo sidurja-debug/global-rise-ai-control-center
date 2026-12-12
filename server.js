@@ -40,10 +40,10 @@ const server = http.createServer(async (req, res) => {
         const info = p.imageinfo?.[0] || {}, meta = info.extmetadata || {};
         const license = meta.LicenseShortName?.value || "";
         const licenseUrl = meta.LicenseUrl?.value || "";
-        const artist = (meta.Artist?.value || meta.Credit?.value || "").replace(/<[^>]*>/g," ").replace(/\\s+/g," ").trim();
-        const reusable = /^(CC0|Public domain|CC BY 4\\.0|CC BY-SA 4\\.0|CC BY 3\\.0|CC BY-SA 3\\.0)$/i.test(license);
+        const artist = (meta.Artist?.value || meta.Credit?.value || "").replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim();
+        const reusable = /^(CC0|Public domain|CC BY 4\.0|CC BY-SA 4\.0|CC BY 3\.0|CC BY-SA 3\.0)$/i.test(license);
         return {title:p.title, fileUrl:info.url, pageUrl:info.descriptionurl, mime:info.mime, width:info.width, height:info.height, size:info.size, license, licenseUrl, artist, reusable};
-      }).filter(x => x.fileUrl && /^video\\/(webm|ogg|mp4)/i.test(x.mime || "") && x.reusable && x.size < 180000000);
+      }).filter(x => x.fileUrl && /^video\/(webm|ogg|mp4)/i.test(x.mime || "") && x.reusable && x.size < 180000000);
       return send(res, 200, {ok:true, provider:"Wikimedia Commons", items});
     } catch (err) { return send(res, 502, {error:err.message || "Stock search failed."}); }
   }
