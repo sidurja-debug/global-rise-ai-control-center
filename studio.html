@@ -13,6 +13,13 @@
 <p>यह स्टूडियो आपके Global Rise AI के Gemini backend और छह एजेंटों का उपयोग करता है। स्क्रिप्ट, हिंदी narration, animated slide video और MP4 conversion एक ही workflow में हैं। पहले वीडियो का रूप narrated explainer होगा; cinematic AI footage अभी इस free pipeline में शामिल नहीं है।</p>
 <section class="panel">
 <h2>चरण 1 — छह AI एजेंट चलाएँ</h2>
+<div class="panel" style="background:#0d1a2b;margin:14px 0">
+<label>🌍 आज के ग्लोबल ट्रेंडिंग विषय</label>
+<p class="muted">न्यूज़ RSS headlines देखकर AI उपयोगी वीडियो विषय सुझाएगा। किसी सुझाव को चुनने पर वह ऊपर विषय वाले बॉक्स में आ जाएगा।</p>
+<button id="findTopics" type="button" class="secondary">आज के ट्रेंडिंग विषय खोजें</button>
+<div id="topicStatus" class="status" aria-live="polite"></div>
+<div id="topicIdeas"></div>
+</div>
 <div class="field"><label for="topic">वीडियो का विषय</label><input id="topic" value="आर्टिफिशियल इंटेलिजेंस दुनिया को कैसे बदल रहा है और आम इंसान इसका सही उपयोग कैसे कर सकता है?"></div>
 <div class="field"><label for="duration">वीडियो की अवधि</label><select id="duration"><option value="8" selected>लगभग 8 मिनट</option><option value="6">6 मिनट</option><option value="10">10 मिनट</option></select></div>
 <div class="field"><label for="audience">दर्शक</label><input id="audience" value="भारत और दुनिया भर के हिंदी समझने वाले दर्शक"></div>
@@ -60,6 +67,28 @@ const $=id=>document.getElementById(id);let jobId=null,audioBlob=null,audioUrl=n
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function json(url,opts){const r=await fetch(url,opts);const d=await r.json();if(!r.ok)throw new Error(d.error||"Request failed ("+r.status+")");return d;}
 function agentText(job,name){return (job.agents||[]).find(a=>a.agent===name)?.output||"";}
+$("findTopics").addEventListener("click",async()=>{
+ const btn=$("findTopics"), box=$("topicIdeas"), status=$("topicStatus");
+ btn.disabled=true;status.textContent="Global news headlines खोजे जा रहे हैं और AI विषय चुन रहा है…";box.innerHTML="";
+ try{
+  const data=await json("/api/topic-ideas");
+  if(!Array.isArray(data.ideas)||!data.ideas.length)throw new Error("अभी कोई विषय नहीं मिला। बाद में फिर कोशिश करें।");
+  data.ideas.forEach((idea,index)=>{
+   const card=document.createElement("div");card.className="agent";
+   const h=document.createElement("h3");h.textContent=(index+1)+". "+idea.title;
+   const why=document.createElement("p");why.textContent=idea.why||"";
+   const angle=document.createElement("p");angle.className="muted";angle.textContent="वीडियो का कोण: "+(idea.angle||"");
+   const choose=document.createElement("button");choose.type="button";choose.textContent="यह विषय चुनें";
+   choose.addEventListener("click",()=>{$("topic").value=idea.title;$("title").value=idea.title;status.textContent="विषय चुन लिया गया। अब छहों एजेंट चलाएँ।";window.scrollTo({top:$("topic").getBoundingClientRect().top+window.scrollY-80,behavior:"smooth"});});
+   card.append(h,why,angle,choose);
+   (idea.sources||[]).forEach(src=>{if(src&&src.url){const a=document.createElement("a");a.href=src.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="स्रोत: "+(src.title||"समाचार");a.style.display="block";a.style.marginTop="8px";card.append(a);}});
+   box.append(card);
+  });
+  status.textContent="ताज़ा headlines से "+data.ideas.length+" विषय तैयार। स्रोत headlines: "+data.headlineCount+" · "+data.checkedAt;
+ }catch(e){status.textContent=e.message;}
+ finally{btn.disabled=false;}
+});
+
 function extractNarration(raw){const m=raw.match(/=== NARRATION START ===\s*([\s\S]*?)\s*=== NARRATION END ===/i);if(m)return m[1].trim();return raw.replace(/^#+.*$/gm,"").trim();}
 async function poll(id){for(let i=0;i<240;i++){const d=await json("/api/full-workflow/"+id);$("progress").textContent="स्थिति: "+d.status+"\nएजेंट: "+(d.currentAgent||"—")+"\nपूरा: "+d.completedAgents+"/6\nप्रगति: "+d.progress+"%";if(d.status==="completed")return d;if(d.status==="failed")throw new Error(d.error||"AI workflow failed");await sleep(3000);}throw new Error("Workflow अभी भी चल रहा है। पेज खुला रखें और फिर स्थिति जाँचें।");}
 $("run").addEventListener("click",async()=>{const topic=$("topic").value.trim();if(!topic){$("status").textContent="पहले विषय लिखें।";return;}$("run").disabled=true;$("status").textContent="Global Rise AI के छह एजेंट काम कर रहे हैं…";$("agents").innerHTML="";$("script").value="";$("publishing").textContent="प्रतीक्षा करें…";try{const d=await json("/api/full-workflow",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic,duration:Number($("duration").value),audience:$("audience").value,languages:$("language").value,language:$("language").value})});jobId=d.jobId;const done=await poll(jobId);const raw=agentText(done,"Script Writer");$("script").value=extractNarration(raw);$("publishing").textContent=agentText(done,"Publishing Desk")||"Publishing metadata नहीं मिला।";for(const a of done.agents||[]){const el=document.createElement("div");el.className="agent";const h=document.createElement("h3");h.textContent=a.agent;const pre=document.createElement("div");pre.className="result";pre.textContent=a.output;el.append(h,pre);$("agents").append(el);}$("status").textContent="छहों एजेंट पूरे हो गए। अब स्क्रिप्ट जाँचें।";}catch(e){$("status").textContent=e.message;}finally{$("run").disabled=false;}});
