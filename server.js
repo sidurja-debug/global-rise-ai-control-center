@@ -22,6 +22,45 @@ function readBody(req) {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
+  if (req.method === "GET" && url.pathname === "/api/stock/search") {
+    try {
+      const q = String(url.searchParams.get("q") || "").slice(0,120);
+      if (!q) return send(res, 400, { error:"Search topic is required." });
+      const api = new URL("https://commons.wikimedia.org/w/api.php");
+      api.search = new URLSearchParams({
+        action:"query", generator:"search", gsrsearch:"filetype:video " + q,
+        gsrnamespace:"6", gsrlimit:"12", prop:"imageinfo",
+        iiprop:"url|extmetadata|size|mime", iiurlwidth:"640", format:"json", origin:"*"
+      });
+      const upstream = await fetch(api, {headers:{"user-agent":"GlobalRiseMediaStudio/1.0 (stock footage search)"}});
+      if (!upstream.ok) return send(res, 502, {error:"Wikimedia Commons search is temporarily unavailable."});
+      const data = await upstream.json();
+      const pages = Object.values(data.query?.pages || {});
+      const items = pages.map(p => {
+        const info = p.imageinfo?.[0] || {}, meta = info.extmetadata || {};
+        const license = meta.LicenseShortName?.value || "";
+        const licenseUrl = meta.LicenseUrl?.value || "";
+        const artist = (meta.Artist?.value || meta.Credit?.value || "").replace(/<[^>]*>/g," ").replace(/\\s+/g," ").trim();
+        const reusable = /^(CC0|Public domain|CC BY 4\\.0|CC BY-SA 4\\.0|CC BY 3\\.0|CC BY-SA 3\\.0)$/i.test(license);
+        return {title:p.title, fileUrl:info.url, pageUrl:info.descriptionurl, mime:info.mime, width:info.width, height:info.height, size:info.size, license, licenseUrl, artist, reusable};
+      }).filter(x => x.fileUrl && /^video\\/(webm|ogg|mp4)/i.test(x.mime || "") && x.reusable && x.size < 180000000);
+      return send(res, 200, {ok:true, provider:"Wikimedia Commons", items});
+    } catch (err) { return send(res, 502, {error:err.message || "Stock search failed."}); }
+  }
+  if (req.method === "GET" && url.pathname === "/api/stock/file") {
+    try {
+      const target = new URL(String(url.searchParams.get("url") || ""));
+      if (target.hostname !== "upload.wikimedia.org" || target.protocol !== "https:") return send(res, 400, {error:"Only Wikimedia Commons media URLs are allowed."});
+      const upstream = await fetch(target, {headers:{"user-agent":"GlobalRiseMediaStudio/1.0"}});
+      if (!upstream.ok || !upstream.body) return send(res, 502, {error:"Stock video download failed."});
+      const type = upstream.headers.get("content-type") || "video/webm";
+      const length = Number(upstream.headers.get("content-length") || 0);
+      if (length > 180000000) return send(res, 413, {error:"This clip is too large for automatic import."});
+      res.writeHead(200, {"content-type":type,"cache-control":"no-store","x-content-type-options":"nosniff"});
+      for await (const chunk of upstream.body) res.write(chunk);
+      return res.end();
+    } catch (err) { return send(res, 502, {error:err.message || "Stock video download failed."}); }
+  }
   if (req.method === "GET" && url.pathname === "/api/health") {
     return send(res, 200, { ok:true, provider:"Google Gemini API", model:MODEL, configured:!!process.env.GEMINI_API_KEY });
   }
