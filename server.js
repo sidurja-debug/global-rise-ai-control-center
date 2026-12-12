@@ -120,7 +120,14 @@ const server = http.createServer(async (req, res) => {
  <button id="gemRun" type="button">Run Gemini Agent</button>
  <div class="field"><label>Agent response</label><div id="gemOutput" class="result" aria-live="polite">Gemini agent response will appear here.</div></div>
  <div id="gemStatus" class="status" aria-live="polite">Checking Gemini connection…</div>
- <p class="foot">Free Tier quotas and model availability are controlled by Google. Do not enter passwords or private personal data. Publishing is not connected.</p>
+ <hr style="border-color:#26364d;margin:22px 0">
+ <h2>Run all six agents — one production job</h2>
+ <p>Topic डालें। छह भूमिकाएँ एक साथ मिलकर पूरा first-draft video package तैयार करेंगी। Live web fact-check, audio/video rendering और publishing अभी इसमें शामिल नहीं हैं।</p>
+ <div class="field"><label for="grAllTopic">Production topic</label><textarea id="grAllTopic" placeholder="Example: How AI is changing education around the world"></textarea></div>
+ <button id="grRunAll" type="button">Run all 6 agents</button>
+ <div class="field"><label>Complete six-agent output</label><div id="grAllOutput" class="result" aria-live="polite">Your complete production package will appear here.</div></div>
+ <button id="grAllDownload" type="button" style="display:none">Download production package</button>
+ <div id="grAllStatus" class="status" aria-live="polite"></div> <p class="foot">Free Tier quotas and model availability are controlled by Google. Do not enter passwords or private personal data. Publishing is not connected.</p>
 </section>
 <script>
 (async()=>{
@@ -133,6 +140,25 @@ const server = http.createServer(async (req, res) => {
   try{const r=await fetch("/api/generate",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({agent:$("gemAgent").value,prompt})});const d=await r.json();if(!r.ok)throw new Error(d.error||"Request failed");$("gemOutput").textContent=d.output||"No text returned.";status.textContent="Completed · "+d.agent+" · "+d.model;}
   catch(e){$("gemOutput").textContent=e.message;status.textContent="Gemini request could not be completed.";}
   finally{run.disabled=false;run.textContent="Run Gemini Agent";}
+ });
+ let fullText="";
+ const allBtn=$("grRunAll"), allOut=$("grAllOutput"), allStatus=$("grAllStatus"), allDownload=$("grAllDownload");
+ allBtn.addEventListener("click",async()=>{
+  const topic=$("grAllTopic").value.trim();
+  if(!topic){allOut.textContent="पहले video topic लिखें।";return;}
+  allBtn.disabled=true;allBtn.textContent="Six agents working…";allStatus.textContent="AI Manager → Research → Script → Voice → Video → Publishing Desk";
+  allOut.textContent="पूरा production package तैयार हो रहा है…";
+  try{
+   const r=await fetch("/api/full-workflow",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic})});
+   const d=await r.json();if(!r.ok)throw new Error(d.error||"Workflow failed");
+   fullText=d.output||"";allOut.textContent=fullText;allStatus.textContent="Six-role workflow completed · "+d.model;allDownload.style.display="inline-block";
+  }catch(e){allOut.textContent=e.message;allStatus.textContent="Workflow could not be completed.";}
+  finally{allBtn.disabled=false;allBtn.textContent="Run all 6 agents";}
+ });
+ allDownload.addEventListener("click",()=>{
+  if(!fullText)return;
+  const u=URL.createObjectURL(new Blob([fullText],{type:"text/plain;charset=utf-8"}));
+  const a=document.createElement("a");a.href=u;a.download="global-rise-six-agent-production.txt";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
  });
 })();
 </script>`;
