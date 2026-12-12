@@ -18,6 +18,36 @@ function send(res, status, body, type="application/json; charset=utf-8") {
   res.writeHead(status, { "content-type": type, "cache-control":"no-store", "x-content-type-options":"nosniff" });
   res.end(typeof body === "string" ? body : JSON.stringify(body));
 }
+async function verifySupabaseMcpToken(token) {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    if (!["RS256","ES256"].includes(header.alg) || !header.kid) return false;
+    const issuer = SUPABASE_URL + "/auth/v1";
+    const now = Math.floor(Date.now() / 1000);
+    if (claims.iss !== issuer || Number(claims.exp) <= now || Number(claims.nbf || 0) > now) return false;
+    const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!aud.includes(PUBLIC_ORIGIN + "/mcp") || !claims.sub || !claims.client_id) return false;
+    const jwksResponse = await fetch(issuer + "/.well-known/jwks.json", {headers:{"accept":"application/json"}});
+    if (!jwksResponse.ok) return false;
+    const jwks = await jwksResponse.json();
+    const jwk = (jwks.keys || []).find(k => k.kid === header.kid && k.alg === header.alg);
+    if (!jwk) return false;
+    const key = require("node:crypto").createPublicKey({key:jwk,format:"jwk"});
+    const data = Buffer.from(parts[0] + "." + parts[1]);
+    const signature = Buffer.from(parts[2], "base64url");
+    if (header.alg === "RS256") return require("node:crypto").verify("RSA-SHA256", data, key, signature);
+    // JOSE ES256 signatures are fixed-width r||s; Node expects ASN.1 DER.
+    const toDer = (raw) => {
+      const integer = (v) => { let b=Buffer.from(v); while(b.length>1 && b[0]===0) b=b.subarray(1); if(b[0]&0x80)b=Buffer.concat([Buffer.from([0]),b]); return Buffer.concat([Buffer.from([2,b.length]),b]); };
+      const r=integer(raw.subarray(0,32)), s=integer(raw.subarray(32,64));
+      const body=Buffer.concat([r,s]); return Buffer.concat([Buffer.from([0x30,body.length]),body]);
+    };
+    return require("node:crypto").verify("sha256", data, {key,dsaEncoding:"der"}, toDer(signature));
+  } catch { return false; }
+}
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = "";
@@ -37,13 +67,7 @@ const server = http.createServer(async (req, res) => {
     const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     const staticAuthorized = expected && supplied && expected.length === supplied.length &&
       require("node:crypto").timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
-    let oauthAuthorized = false;
-    if (!staticAuthorized && supplied && SUPABASE_PUBLISHABLE_KEY) {
-      try {
-        const verify = await fetch(SUPABASE_URL + "/auth/v1/user", { headers:{ apikey:SUPABASE_PUBLISHABLE_KEY, authorization:"Bearer " + supplied } });
-        oauthAuthorized = verify.ok;
-      } catch { oauthAuthorized = false; }
-    }
+    const oauthAuthorized = !staticAuthorized && supplied ? await verifySupabaseMcpToken(supplied) : false;
     if (!staticAuthorized && !oauthAuthorized) {
       const challenge='Bearer resource_metadata="' + PUBLIC_ORIGIN + '/.well-known/oauth-protected-resource"';
       if (req.method === "POST") {
