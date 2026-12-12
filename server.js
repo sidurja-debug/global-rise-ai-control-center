@@ -234,17 +234,20 @@ const server = http.createServer(async (req, res) => {
       return send(res,200,{ok:true,ideas,headlineCount:shortlist.length,checkedAt:new Date().toISOString()});
     } catch(err) { return send(res,502,{error:err.name==="AbortError"?"समाचार स्रोत से जवाब आने में समय लगा। फिर कोशिश करें।":err.message||"Topic research failed."}); }
   }
-  const GLOBAL_RISE_DEFAULT_VOICE = {id:"JBFqnCBsd6RMkjVDRZzb",name:"George — Natural Narrator",labels:{accent:"British",gender:"male",use_case:"narration"}};
+  const GLOBAL_RISE_VOICES = [
+    {id:"JBFqnCBsd6RMkjVDRZzb",name:"George — पुरुष आवाज़",labels:{accent:"British",gender:"male",use_case:"narration"}},
+    {id:"21m00Tcm4TlvDq8ikWAM",name:"Rachel — महिला आवाज़",labels:{accent:"American",gender:"female",use_case:"narration"}}
+  ];
   if (req.method === "GET" && url.pathname === "/api/voice-options") {
-    return send(res,200,{ok:true,voices:[GLOBAL_RISE_DEFAULT_VOICE],source:"ElevenLabs default premade voice",note:"George is a default premade voice; Library voices are not used."});
+    return send(res,200,{ok:true,voices:GLOBAL_RISE_VOICES,source:"ElevenLabs premade voices",note:"Male and female premade voices; Library voices are not used."});
   }
   if (req.method === "POST" && url.pathname === "/api/free/voice") {
     try {
       const body=await readBody(req);
       const text=String(body.text||"").trim().slice(0,10000);
-      const voiceId=String(body.voiceId||GLOBAL_RISE_DEFAULT_VOICE.id);
+      const voiceId=String(body.voiceId||GLOBAL_RISE_VOICES[0].id);
       if(!text) return send(res,400,{error:"Narration text is required."});
-      if(voiceId!==GLOBAL_RISE_DEFAULT_VOICE.id) return send(res,400,{error:"Please select the built-in Free API narrator."});
+      if(!GLOBAL_RISE_VOICES.some(v=>v.id===voiceId)) return send(res,400,{error:"कृपया सूची से पुरुष या महिला आवाज़ चुनें।"});
       if(!process.env.ELEVENLABS_API_KEY) return send(res,503,{error:"Natural voice service is not configured."});
       const response=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
         method:"POST",
