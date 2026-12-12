@@ -28,7 +28,7 @@ const server = http.createServer(async (req, res) => {
   // Stateless MCP Streamable HTTP endpoint for ChatGPT/custom MCP clients.
   if (url.pathname === "/mcp") {
     const expected = process.env.GLOBAL_RISE_ASSISTANT_TOKEN || "";
-    const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     const authorized = expected && supplied && expected.length === supplied.length &&
       require("node:crypto").timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
     if (!authorized) return send(res, 401, { error:"Unauthorized MCP endpoint." });
