@@ -58,7 +58,7 @@ const server = http.createServer(async (req, res) => {
       const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
         method:"POST",
         headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
-        body:JSON.stringify({ systemInstruction:{ parts:[{text:system}] }, contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ temperature:0.6, maxOutputTokens:4096 } })
+        body:JSON.stringify({ systemInstruction:{ parts:[{text:system}] }, contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens:4096 } })
       });
       const data = await response.json();
       if (!response.ok) return send(res, response.status, { error:data.error?.message || "Gemini API request failed", providerCode:data.error?.status || null });
