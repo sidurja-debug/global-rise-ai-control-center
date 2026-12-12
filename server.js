@@ -144,10 +144,10 @@ const server = http.createServer(async (req, res) => {
  <div id="gemStatus" class="status" aria-live="polite">Checking Gemini connection…</div>
  <hr style="border-color:#26364d;margin:22px 0">
  <h2>Run all six agents — one production job</h2>
- <p class="foot"><strong>स्पष्ट स्थिति:</strong> अभी यह छह भूमिकाओं वाला एक संयुक्त AI workflow है, छह स्वतंत्र autonomous agents नहीं। यह एक Gemini अनुरोध में छह हिस्सों का production package बनाता है। वास्तविक वीडियो/ऑडियो बनाना और YouTube चैनल पर upload/publish करना अभी अलग से जोड़ना बाकी है। Backend Gemini API के <code>generateContent</code> endpoint का उपयोग करता है; Google के आधिकारिक JavaScript दस्तावेज़ में यह API method समर्थित है।</p>
- <p>Topic डालें। छह भूमिकाएँ एक साथ मिलकर पूरा first-draft video package तैयार करेंगी। Live web fact-check, audio/video rendering और publishing अभी इसमें शामिल नहीं हैं।</p>
+ <p class="foot"><strong>स्पष्ट स्थिति:</strong> अब छह एजेंट अलग-अलग Gemini चरणों में काम करते हैं और अपने-अपने परिणाम अगले चरण को देते हैं। वे अभी एक ही backend में orchestrated हैं, अलग-अलग स्वतंत्र सेवाएँ नहीं। Backend Gemini API के <code>generateContent</code> endpoint का उपयोग करता है; Google के आधिकारिक JavaScript दस्तावेज़ में यह API method समर्थित है।</p>
+ <p>Topic, audience और languages चुनें। छह चरणों में production package बनेगा। Live web fact-check, AI audio/video rendering और YouTube publishing अभी जुड़े नहीं हैं।</p>
  <div class="field"><label for="grAllTopic">Production topic</label><textarea id="grAllTopic" placeholder="Example: How AI is changing education around the world"></textarea></div>
- <div class="field"><label for="grAllDuration">Video duration</label><select id="grAllDuration"><option value="4" selected>4 minutes</option><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="7">7 minutes</option><option value="8">8 minutes</option></select></div>
+ <div class="field"><label for="grAllAudience">Target audience</label><input id="grAllAudience" value="USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America"></div>\n <div class="field"><label for="grAllLanguages">Language plan</label><input id="grAllLanguages" value="English master, Hindi guidance, Spanish, Arabic, French, Portuguese"></div>\n <div class="field"><label for="grAllDuration">Video duration</label><select id="grAllDuration"><option value="4" selected>4 minutes</option><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="7">7 minutes</option><option value="8">8 minutes</option></select></div>
  <button id="grRunAll" type="button">Run all 6 agents</button>
  <div class="field"><label>Complete six-agent output</label><div id="grAllOutput" class="result" aria-live="polite">Your complete production package will appear here.</div></div>
  <button id="grAllDownload" type="button" style="display:none">Download production package</button>
@@ -173,9 +173,9 @@ const server = http.createServer(async (req, res) => {
   allBtn.disabled=true;allBtn.textContent="Six agents working…";allStatus.textContent="AI Manager → Research → Script → Voice → Video → Publishing Desk";
   allOut.textContent="पूरा production package तैयार हो रहा है…";
   try{
-   const r=await fetch("/api/full-workflow",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic,duration:Number($( "grAllDuration" ).value)})});
+   const r=await fetch("/api/full-workflow",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic,duration:Number($( "grAllDuration" ).value),audience:$("grAllAudience").value,languages:$("grAllLanguages").value})});
    const d=await r.json();if(!r.ok)throw new Error(d.error||"Workflow failed");
-   fullText=d.output||"";allOut.textContent=fullText;allStatus.textContent="Six-role workflow completed · "+d.model;allDownload.style.display="inline-block";
+   fullText=d.output||"";allOut.textContent="";if(Array.isArray(d.agents)){d.agents.forEach((agent,index)=>{const card=document.createElement("section");card.style.cssText="padding:14px;margin:12px 0;border:1px solid var(--line);border-radius:10px;background:#0e1929";const heading=document.createElement("h3");heading.textContent=(index+1)+". "+agent.agent;const content=document.createElement("pre");content.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit";content.textContent=agent.output;card.append(heading,content);allOut.append(card);});}else allOut.textContent=fullText;allStatus.textContent="Completed · "+d.agentCount+" separate agent steps · "+d.model;allDownload.style.display="inline-block";
   }catch(e){allOut.textContent=e.message;allStatus.textContent="Workflow could not be completed.";}
   finally{allBtn.disabled=false;allBtn.textContent="Run all 6 agents";}
  });
