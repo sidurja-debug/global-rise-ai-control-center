@@ -6,6 +6,17 @@
 <p><a href="/" style="color:var(--accent)">← Global Rise AI Control Center</a></p>
 <h1>🌐 Global Rise AI — अपना Video Studio</h1>
 <p>छह AI एजेंटों से स्क्रिप्ट और प्रोडक्शन पैकेज बनवाएँ। फिर इसी अपने Dashboard में scene video render करें।</p>
+<section class="panel" id="freePlan">
+<h2>🆓 Global Rise AI — Free Plan</h2>
+<p class="status">FREE MODE: कोई Runway/Descript/ElevenLabs paid generation नहीं। छह AI एजेंट Gemini API के उपलब्ध free quota पर चलेंगे; quota/rate limits Google की तरफ से लागू हो सकती हैं।</p>
+<ul>
+<li>Research, script, scene plan, thumbnail text और publishing package: six-agent workflow.</li>
+<li>Video: इसी dashboard में browser-based 16:9 WebM renderer, scene text और आपकी अपनी photos के साथ.</li>
+<li>Voice: आपके मोबाइल/ब्राउज़र की built-in Hindi/English text-to-speech से narration सुनें; यह MP3 export नहीं करती और WebM में अपने-आप embed नहीं होती.</li>
+<li>Final publishing: पहले download और review; YouTube upload अभी manual रहेगा.</li>
+</ul>
+<p class="small muted">Free mode में कोई external paid API call नहीं की जाएगी। Gemini free quota समाप्त होने पर workflow रुक सकता है।</p>
+</section>
 <section class="panel"><h2>चरण 1 · AI से वीडियो तैयार करवाएँ</h2>
 <div class="field"><label>वीडियो का विषय</label><textarea id="topic">How Artificial Intelligence Is Transforming the World in 2027</textarea></div>
 <div class="field"><label>लंबाई</label><select id="duration"><option value="15" selected>15 मिनट</option><option value="20">20 मिनट</option><option value="30">30 मिनट</option></select></div>
@@ -16,9 +27,14 @@
 <button id="downloadScript" class="secondary" disabled>स्क्रिप्ट डाउनलोड</button>
 <div class="field"><label>छह एजेंटों का पूरा उत्पादन पैकेज</label><div id="package" class="result">अभी कोई job नहीं चला।</div></div>
 </section>
-<section class="panel"><h2>चरण 2 · Voice Studio</h2><p>Voice generation अलग से शुरू होगी। ElevenLabs usage/paid credits लग सकते हैं; इसलिए यह अपने-आप नहीं चलेगी।</p>
-<div class="field"><label>अपनी saved voice चुनें</label><select id="voice"><option value="iWNf11sz1GrUE4ppxTOL">Voice 1</option><option value="zmh5xhBvMzqR4ZlXgcgL">Voice 2</option><option value="hpp4J3VqNfWAUOO0d1Us">Voice 3</option><option value="7qBNUtXRGP0jPi0H4r8k">Voice 4</option></select></div>
-<button id="voiceBtn" class="secondary" disabled>Generate MP3 (may use paid credits)</button><a id="audioLink" hidden download="global-rise-narration.mp3">Download narration MP3</a>
+<section class="panel" id="freeVoice">
+<h2>चरण 2 · Free Voice Studio</h2>
+<p>यह आपके मोबाइल या कंप्यूटर के browser की built-in आवाज़ का उपयोग करता है। कोई paid voice API नहीं।</p>
+<div class="field"><label>Voice language</label><select id="freeVoiceLang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="hi-IN">Hindi</option><option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="ar-SA">Arabic</option><option value="pt-BR">Portuguese</option></select></div>
+<div class="field"><label>Narration text</label><textarea id="freeVoiceText" placeholder="यहाँ narration डालें या ऊपर से script copy करें।"></textarea></div>
+<div class="row"><button id="freeSpeak">Speak narration</button><button id="freeStop" class="secondary">Stop</button><button id="freeCopyScript" class="secondary">Use generated script</button></div>
+<div id="freeVoiceStatus" class="status">Free browser voice तैयार है। आवाज़ उपलब्ध होना आपके browser/device पर निर्भर है।</div>
+<p class="small muted">नोट: Browser speech को MP3 file में export या WebM में mix करना इस free build में समर्थित नहीं है। Video में voice जोड़ने के लिए अपनी audio file upload कर सकते हैं।</p>
 </section>
 <section class="panel"><h2>चरण 3 · अपने AI का Video Renderer</h2>
 <p>Scene text और optional photos से 16:9 WebM video बनेगा। यह local browser renderer है; cinematic AI footage अपने-आप generate नहीं करता।</p>
@@ -39,6 +55,9 @@ const videoAgent=d.agents.find(x=>x.agent==="Video Studio")?.output||"";const ca
 $("status").textContent="छह एजेंटों का काम पूरा। स्क्रिप्ट और scene plan तैयार हैं। Voice generation और video render अलग चरण हैं।";
 }catch(e){$("status").textContent="समस्या: "+e.message;}finally{$("run").disabled=false;}};
 $("downloadScript").onclick=()=>saveText("global-rise-script.txt",scriptText);
+$("freeCopyScript").onclick=()=>{$("freeVoiceText").value=scriptText;$("freeVoiceStatus").textContent="Generated script loaded. Select language and press Speak narration.";};
+$("freeSpeak").onclick=()=>{if(!("speechSynthesis" in window)){ $("freeVoiceStatus").textContent="इस browser में built-in speech उपलब्ध नहीं।";return;}const t=$("freeVoiceText").value.trim();if(!t){$("freeVoiceStatus").textContent="पहले narration text डालें।";return;}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang=$("freeVoiceLang").value;u.rate=0.92;u.onstart=()=>$("freeVoiceStatus").textContent="Browser narration चल रही है…";u.onend=()=>$("freeVoiceStatus").textContent="Narration पूरी हुई।";u.onerror=()=>$("freeVoiceStatus").textContent="इस device की voice service उपलब्ध नहीं हुई।";speechSynthesis.speak(u);};
+$("freeStop").onclick=()=>{if("speechSynthesis" in window)speechSynthesis.cancel();$("freeVoiceStatus").textContent="Narration रोक दी गई।";};
 $("voiceBtn").onclick=async()=>{if(!scriptText)return;if(!confirm("ElevenLabs API usage/paid credits लग सकते हैं। क्या voice generation शुरू करें?"))return;$("voiceBtn").disabled=true;$("status").textContent="Voice Studio MP3 बना रहा है…";try{const r=await fetch("/api/voiceover",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:scriptText,voiceId:$("voice").value})});if(!r.ok){const e=await r.json();throw new Error(e.error||"Voice generation failed");}const b=await r.blob();const u=URL.createObjectURL(b);$("audioLink").href=u;$("audioLink").hidden=false;$("audio").files;const file=new File([b],"global-rise-narration.mp3",{type:"audio/mpeg"});const dt=new DataTransfer();dt.items.add(file);$("audio").files=dt.files;$("status").textContent="MP3 तैयार है और renderer में जोड़ दिया गया है।";}catch(e){$("status").textContent="Voice error: "+e.message;}finally{$("voiceBtn").disabled=false;}};
 const canvas=$("canvas"),ctx=canvas.getContext("2d");
 function draw(t,img){ctx.fillStyle="#081321";ctx.fillRect(0,0,1280,720);if(img){const s=Math.max(1280/img.width,720/img.height);ctx.drawImage(img,(1280-img.width*s)/2,(720-img.height*s)/2,img.width*s,img.height*s);ctx.fillStyle="rgba(3,9,18,.58)";ctx.fillRect(0,0,1280,720);}else{const g=ctx.createLinearGradient(0,0,1280,720);g.addColorStop(0,"#102b43");g.addColorStop(1,"#081321");ctx.fillStyle=g;ctx.fillRect(0,0,1280,720);}ctx.fillStyle="#69dfc6";ctx.font="bold 27px system-ui";ctx.fillText("GLOBAL RISE MEDIA",70,75);ctx.fillStyle="#fff";ctx.font="bold 48px system-ui";const words=t.split(/\s+/);let rows=[],line="";for(const w of words){const test=line?line+" "+w:w;if(ctx.measureText(test).width>1100&&line){rows.push(line);line=w;}else line=test;}if(line)rows.push(line);const start=360-(rows.length-1)*32;rows.forEach((x,i)=>ctx.fillText(x,70,start+i*65));ctx.fillStyle="#b9c8d8";ctx.font="20px system-ui";ctx.fillText("Beyond Borders. Beyond Limits.",70,660);}
