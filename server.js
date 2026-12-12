@@ -1,4 +1,7 @@
 const http = require("node:http");
+const { spawn } = require("node:child_process");
+const os = require("node:os");
+const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { startFullWorkflow, getFullWorkflow } = require("./workflow");
@@ -60,6 +63,58 @@ const server = http.createServer(async (req, res) => {
       for await (const chunk of upstream.body) res.write(chunk);
       return res.end();
     } catch (err) { return send(res, 502, {error:err.message || "Stock video download failed."}); }
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/free/voice") {
+    try {
+      const body = await readBody(req);
+      const text = String(body.text || "").trim().slice(0,12000);
+      const lang = String(body.language || "en").toLowerCase().startsWith("hi") ? "hi" : "en-us";
+      if (!text) return send(res,400,{error:"Narration text is required."});
+      const out = path.join(os.tmpdir(), "gr-voice-" + randomUUID() + ".wav");
+      const child = spawn("espeak-ng", ["-v",lang,"-s","148","-p","42","-a","165","-w",out,text]);
+      let err = ""; child.stderr.on("data",d=>err+=d.toString());
+      child.on("error",e=>send(res,503,{error:"Free voice engine unavailable: "+e.message}));
+      child.on("close",code=>{
+        if(code!==0) return send(res,500,{error:"Voice generation failed: "+err.slice(0,300)});
+        res.writeHead(200,{"content-type":"audio/wav","content-disposition":'attachment; filename="global-rise-narration.wav"',"cache-control":"no-store"});
+        const stream=fs.createReadStream(out); stream.pipe(res); stream.on("close",()=>fs.unlink(out,()=>{}));
+      });
+    } catch(e) { return send(res,400,{error:e.message}); }
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/free/music") {
+    const out=path.join(os.tmpdir(),"gr-music-"+randomUUID()+".wav");
+    const child=spawn("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","lavfi","-i","sine=frequency=110:duration=180","-f","lavfi","-i","sine=frequency=164.81:duration=180","-filter_complex","[0:a]lowpass=f=180,volume=0.035[a];[1:a]lowpass=f=260,volume=0.018[b];[a][b]amix=inputs=2,afade=t=in:st=0:d=4,afade=t=out:st=170:d=10","-ac","2","-ar","44100",out]);
+    let err=""; child.stderr.on("data",d=>err+=d.toString());
+    child.on("error",e=>send(res,503,{error:"FFmpeg unavailable: "+e.message}));
+    child.on("close",code=>{
+      if(code!==0) return send(res,500,{error:"Music generation failed: "+err.slice(0,300)});
+      res.writeHead(200,{"content-type":"audio/wav","content-disposition":'attachment; filename="global-rise-original-ambient.wav"',"cache-control":"no-store"});
+      const stream=fs.createReadStream(out);stream.pipe(res);stream.on("close",()=>fs.unlink(out,()=>{}));
+    });
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/api/free/mp4") {
+    const input=path.join(os.tmpdir(),"gr-in-"+randomUUID()+".webm"), output=path.join(os.tmpdir(),"gr-out-"+randomUUID()+".mp4");
+    let size=0, failed=false; const ws=fs.createWriteStream(input);
+    req.on("data",chunk=>{size+=chunk.length;if(size>180*1024*1024&&!failed){failed=true;ws.destroy();send(res,413,{error:"Video exceeds 180 MB conversion limit."});req.destroy();}});
+    req.on("error",()=>{fs.unlink(input,()=>{});});
+    req.on("end",()=>{
+      if(failed)return;
+      ws.end(async()=>{
+        const child=spawn("ffmpeg",["-hide_banner","-loglevel","error","-y","-i",input,"-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-c:a","aac","-b:a","160k","-movflags","+faststart",output]);
+        let err="";child.stderr.on("data",d=>err+=d.toString());
+        child.on("error",e=>{send(res,503,{error:"FFmpeg unavailable: "+e.message});fs.unlink(input,()=>{});});
+        child.on("close",code=>{
+          fs.unlink(input,()=>{});
+          if(code!==0){fs.unlink(output,()=>{});return send(res,500,{error:"MP4 conversion failed: "+err.slice(0,500)});}
+          res.writeHead(200,{"content-type":"video/mp4","content-disposition":'attachment; filename="global-rise-documentary.mp4"',"cache-control":"no-store"});
+          const stream=fs.createReadStream(output);stream.pipe(res);stream.on("close",()=>fs.unlink(output,()=>{}));
+        });
+      });
+    });
+    return;
   }
   if (req.method === "GET" && url.pathname === "/api/health") {
     return send(res, 200, { ok:true, provider:"Google Gemini API", model:MODEL, configured:!!process.env.GEMINI_API_KEY });
