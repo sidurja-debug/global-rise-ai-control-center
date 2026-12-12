@@ -30,11 +30,13 @@ const server = http.createServer(async (req, res) => {
       const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
         method:"POST",
         headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
-        body:JSON.stringify({ contents:[{role:"user",parts:[{text:"Reply with exactly: GLOBAL RISE GEMINI TEST OK"}]}], generationConfig:{ temperature:0, maxOutputTokens:32 } })
+        body:JSON.stringify({ contents:[{role:"user",parts:[{text:"Reply with exactly: GLOBAL RISE GEMINI TEST OK"}]}], generationConfig:{ maxOutputTokens:32 } })
       });
       const data = await response.json();
       if (!response.ok) return send(res, response.status, { ok:false, model:MODEL, error:data.error?.message || "Gemini API request failed", providerCode:data.error?.status || null });
       const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("").trim();
+      if (!output) return send(res, 502, { ok:false, model:MODEL, error:"Gemini returned no text. Check model access and API response format.", tested:false });
+      console.log("Gemini self-test succeeded for model " + MODEL);
       return send(res, 200, { ok:true, model:MODEL, response:output, tested:true });
     } catch (err) { return send(res, 500, { ok:false, error:err.message || "Self-test failed" }); }
   }
