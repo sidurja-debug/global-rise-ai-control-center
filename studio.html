@@ -45,7 +45,14 @@
 <button id="render" disabled>Render WebM video</button><canvas id="canvas" width="1280" height="720"></canvas>
 <div id="renderStatus" class="status">पहले छह एजेंट चलाएँ।</div><a id="videoLink" hidden download="global-rise-media-video.webm">Download final video</a>
 </section>
-<p class="small muted">Owner control: कोई public upload नहीं होगा। YouTube publishing अलग से owner approval माँगेगी।</p>
+<section class="panel" id="integrationPanel">
+<h2>🔌 Global Rise AI — Tool Connections</h2>
+<p>सभी media tools इसी dashboard के server से चलेंगे। API keys केवल Railway Variables में रखें; इस page या chat में secret key paste न करें।</p>
+<div id="integrationStatus" class="result">Checking secure connections…</div>
+<p class="small muted">ChatGPT में connected होना अपने-आप Railway app को access नहीं देता। Runway, fal.ai और ElevenLabs के लिए अलग API credentials चाहिए। YouTube के लिए OAuth credentials और owner authorization चाहिए।</p>
+<button id="refreshIntegrations" class="secondary" type="button">Refresh connection status</button>
+</section>
+\n<p class="small muted">Owner control: कोई public upload नहीं होगा। YouTube publishing अलग से owner approval माँगेगी।</p>
 </main>
 <script>
 (()=>{const $=id=>document.getElementById(id);let scriptText="",packageText="",videoUrl=null;
@@ -66,4 +73,4 @@ const recorder=new MediaRecorder(stream);const chunks=[];recorder.ondataavailabl
 }catch(e){$("renderStatus").textContent="Render error: "+e.message;$("render").disabled=false;}};
 draw("Your global story starts here",null);
 })();
-</script></body></html>
+\nasync function loadIntegrations(){const box=document.getElementById("integrationStatus");if(!box)return;try{const r=await fetch("/api/integrations");const d=await r.json();box.textContent=d.integrations.map(x=>(x.connected?"🟢 CONNECTED":"⚪ NOT CONNECTED")+"  "+x.name+(x.connected?"":" — Railway variable: "+x.requirement)).join("\\n");}catch(e){box.textContent="Connection status unavailable: "+e.message;}}\ndocument.getElementById("refreshIntegrations")?.addEventListener("click",loadIntegrations);loadIntegrations();\n</script></body></html>
