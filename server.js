@@ -75,16 +75,19 @@ const server = http.createServer(async (req, res) => {
       const topic = String(body.topic || "").trim();
       const audience = String(body.audience || "USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America").slice(0,1000);
       const languages = String(body.languages || "English master, Hindi guidance, Spanish, Arabic, French, Portuguese").slice(0,1000);
+      const duration = Math.min(8, Math.max(2, Number(body.duration) || 4));
+      const targetWords = Math.round(duration * 145);
       if (!topic) return send(res, 400, { error:"Please enter a video topic." });
       if (topic.length > 5000) return send(res, 413, { error:"Topic is too long." });
       const prompt = [
         "Run the Global Rise Media six-role production workflow on this topic: " + topic,
+        "Target runtime: exactly about " + duration + " minutes. Write approximately " + targetWords + " spoken English words (145 words per minute), excluding headings and visual notes. Do not substitute a shorter outline.",
         "Target audience: " + audience,
         "Language plan: " + languages,
         "Return six clearly separated sections in this exact order:",
         "1 AI MANAGER: goal, audience angle, production plan, risk/approval checklist.",
         "2 GLOBAL RESEARCH: background and key claims to verify; distinguish established general knowledge from claims needing current primary sources. Never invent citations, URLs, dates, statistics or quotes. State clearly that live web research is not available inside this workflow.",
-        "3 SCRIPT WRITER: complete engaging 5-6 minute English narration script with hook, transitions and scene cues. Avoid unsupported factual claims.",
+        "3 SCRIPT WRITER: complete engaging " + duration + "-minute English narration script with hook, transitions and scene cues. Target approximately " + targetWords + " spoken words. Avoid unsupported factual claims.",
         "4 VOICE STUDIO: narration direction, pronunciation/pacing notes and Hindi guidance summary.",
         "5 VIDEO STUDIO: scene-by-scene visual/editing plan, on-screen text, caption guidance and thumbnail concept. Do not claim to render video or audio.",
         "6 PUBLISHING DESK: YouTube title, description, chapters (mark estimated), tags, short-form cutdown and localization checklist. Do not upload or publish.",
@@ -125,6 +128,7 @@ const server = http.createServer(async (req, res) => {
  <p class="foot"><strong>स्पष्ट स्थिति:</strong> अभी यह छह भूमिकाओं वाला एक संयुक्त AI workflow है, छह स्वतंत्र autonomous agents नहीं। यह एक Gemini अनुरोध में छह हिस्सों का production package बनाता है। वास्तविक वीडियो/ऑडियो बनाना और YouTube चैनल पर upload/publish करना अभी अलग से जोड़ना बाकी है। Backend Gemini API के <code>generateContent</code> endpoint का उपयोग करता है; Google के आधिकारिक JavaScript दस्तावेज़ में यह API method समर्थित है।</p>
  <p>Topic डालें। छह भूमिकाएँ एक साथ मिलकर पूरा first-draft video package तैयार करेंगी। Live web fact-check, audio/video rendering और publishing अभी इसमें शामिल नहीं हैं।</p>
  <div class="field"><label for="grAllTopic">Production topic</label><textarea id="grAllTopic" placeholder="Example: How AI is changing education around the world"></textarea></div>
+ <div class="field"><label for="grAllDuration">Video duration</label><select id="grAllDuration"><option value="4" selected>4 minutes</option><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="7">7 minutes</option><option value="8">8 minutes</option></select></div>
  <button id="grRunAll" type="button">Run all 6 agents</button>
  <div class="field"><label>Complete six-agent output</label><div id="grAllOutput" class="result" aria-live="polite">Your complete production package will appear here.</div></div>
  <button id="grAllDownload" type="button" style="display:none">Download production package</button>
@@ -150,7 +154,7 @@ const server = http.createServer(async (req, res) => {
   allBtn.disabled=true;allBtn.textContent="Six agents working…";allStatus.textContent="AI Manager → Research → Script → Voice → Video → Publishing Desk";
   allOut.textContent="पूरा production package तैयार हो रहा है…";
   try{
-   const r=await fetch("/api/full-workflow",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic})});
+   const r=await fetch("/api/full-workflow",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic,duration:Number($( "grAllDuration" ).value)})});
    const d=await r.json();if(!r.ok)throw new Error(d.error||"Workflow failed");
    fullText=d.output||"";allOut.textContent=fullText;allStatus.textContent="Six-role workflow completed · "+d.model;allDownload.style.display="inline-block";
   }catch(e){allOut.textContent=e.message;allStatus.textContent="Workflow could not be completed.";}
