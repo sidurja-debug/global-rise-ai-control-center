@@ -24,6 +24,20 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/health") {
     return send(res, 200, { ok:true, provider:"Google Gemini API", model:MODEL, configured:!!process.env.GEMINI_API_KEY });
   }
+  if (req.method === "GET" && url.pathname === "/api/self-test") {
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, { ok:false, error:"GEMINI_API_KEY is missing" });
+    try {
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
+        method:"POST",
+        headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
+        body:JSON.stringify({ contents:[{role:"user",parts:[{text:"Reply with exactly: GLOBAL RISE GEMINI TEST OK"}]}], generationConfig:{ temperature:0, maxOutputTokens:32 } })
+      });
+      const data = await response.json();
+      if (!response.ok) return send(res, response.status, { ok:false, model:MODEL, error:data.error?.message || "Gemini API request failed", providerCode:data.error?.status || null });
+      const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("").trim();
+      return send(res, 200, { ok:true, model:MODEL, response:output, tested:true });
+    } catch (err) { return send(res, 500, { ok:false, error:err.message || "Self-test failed" }); }
+  }
   if (req.method === "POST" && url.pathname === "/api/generate") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured yet. Add GEMINI_API_KEY in Railway Variables." });
     try {
