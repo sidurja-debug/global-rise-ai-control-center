@@ -45,7 +45,16 @@ const server = http.createServer(async (req, res) => {
       } catch { oauthAuthorized = false; }
     }
     if (!staticAuthorized && !oauthAuthorized) {
-      res.writeHead(401, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "www-authenticate":'Bearer resource_metadata="' + PUBLIC_ORIGIN + '/.well-known/oauth-protected-resource"' });
+      const challenge='Bearer resource_metadata="' + PUBLIC_ORIGIN + '/.well-known/oauth-protected-resource"';
+      if (req.method === "POST") {
+        try {
+          const rpc = await readBody(req);
+          if (rpc.jsonrpc === "2.0" && rpc.method === "tools/call") {
+            return send(res, 200, { jsonrpc:"2.0", id:rpc.id ?? null, error:{ code:-32001, message:"OAuth authorization required.", _meta:{"mcp/www_authenticate":challenge} } });
+          }
+        } catch {}
+      }
+      res.writeHead(401, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "www-authenticate":challenge });
       return res.end(JSON.stringify({ error:"Unauthorized MCP endpoint. Sign in through the OAuth flow." }));
     }
     if (req.method !== "POST") {
@@ -72,8 +81,8 @@ const server = http.createServer(async (req, res) => {
       if (rpc.method === "ping") return rpcResult({});
       if (rpc.method === "tools/list") {
         return rpcResult({ tools:[
-          { name:"run_video_workflow", description:"Start Global Rise AI's six-agent video production workflow: AI Manager, Global Research, Script Writer, Voice Studio, Video Studio and Publishing Desk. Returns a job ID; use get_workflow_status to follow progress. This prepares the production package but does not render or upload a video.", inputSchema:{ type:"object", properties:{ topic:{type:"string",description:"Video topic"}, duration:{type:"number",description:"Target duration in minutes (1–60), default 8"}, audience:{type:"string",description:"Target audience"}, languages:{type:"string",description:"Language plan"}, language:{type:"string",description:"Primary narration language, e.g. Hindi or English"} }, required:["topic"], additionalProperties:false } },
-          { name:"get_workflow_status", description:"Get status, progress, six-agent outputs and any error for a Global Rise AI workflow job.", inputSchema:{ type:"object", properties:{ jobId:{type:"string",description:"Job ID returned by run_video_workflow"} }, required:["jobId"], additionalProperties:false } }
+          { name:"run_video_workflow", description:"Start Global Rise AI's six-agent video production workflow: AI Manager, Global Research, Script Writer, Voice Studio, Video Studio and Publishing Desk. Returns a job ID; use get_workflow_status to follow progress. This prepares the production package but does not render or upload a video.", securitySchemes:[{type:"oauth2",scopes:["openid","email","profile"]}], inputSchema:{ type:"object", properties:{ topic:{type:"string",description:"Video topic"}, duration:{type:"number",description:"Target duration in minutes (1–60), default 8"}, audience:{type:"string",description:"Target audience"}, languages:{type:"string",description:"Language plan"}, language:{type:"string",description:"Primary narration language, e.g. Hindi or English"} }, required:["topic"], additionalProperties:false } },
+          { name:"get_workflow_status", description:"Get status, progress, six-agent outputs and any error for a Global Rise AI workflow job.", securitySchemes:[{type:"oauth2",scopes:["openid","email","profile"]}], inputSchema:{ type:"object", properties:{ jobId:{type:"string",description:"Job ID returned by run_video_workflow"} }, required:["jobId"], additionalProperties:false } }
         ]});
       }
       if (rpc.method === "tools/call") {
