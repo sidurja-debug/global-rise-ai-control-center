@@ -10,6 +10,9 @@
 <h2>1 · Footage और narration जोड़ें</h2>
 <div class="field"><label for="freeNarration">Narration script (English or Hindi)</label><textarea id="freeNarration" placeholder="Paste the approved narration script here."></textarea></div>
 <button id="makeFreeVoice" class="secondary">Create free narration audio</button><button id="makeFreeMusic" class="secondary">Create original free background music</button>
+<div class="field"><label for="deviceVoice">Built-in natural voice (uses voices available on this device/browser)</label><select id="deviceVoice"><option value="">Loading available voices…</option></select></div>
+<button id="previewDeviceVoice" class="secondary">Preview selected voice</button><button id="stopDeviceVoice" class="secondary">Stop voice</button>
+<div class="status" id="deviceVoiceStatus">This uses your browser's speech engine at no charge. Voice quality and female voice availability depend on your device. Preview only; it does not create a downloadable audio file.</div>
 <div class="status" id="freeAudioStatus">Free eSpeak NG narration and generated ambient music. Voice quality is synthetic, not premium studio quality.</div>
 <div class="field"><label for="autoTopic">Documentary topic</label><input id="autoTopic" value="AI electricity race and global data centre energy demand"></div><button id="autoStock">Automatically find and add free licensed stock footage</button><div class="status" id="autoStatus">This searches Wikimedia Commons, checks each file license, and imports reusable clips. Only CC0, Public Domain, CC BY and CC BY-SA results are accepted.</div><button id="credits" class="secondary" disabled>Download footage credits (.txt)</button><div class="field"><label for="clips">Or add your own video clips (MP4/WebM)</label><input id="clips" type="file" accept="video/mp4,video/webm,video/quicktime" multiple></div>
 <div class="field"><label for="voice">English narration (MP3/WAV)</label><input id="voice" type="file" accept="audio/*"></div>
@@ -39,6 +42,17 @@ async function attachAudio(endpoint,inputId,successLabel,extra={}){
  const blob=await r.blob(),file=new File([blob],successLabel.toLowerCase().replace(/[^a-z0-9]+/g,'-')+'.wav',{type:'audio/wav'}),dt=new DataTransfer();dt.items.add(file);$(inputId).files=dt.files;status.textContent=successLabel+' created and attached to the video timeline.';
  }catch(e){status.textContent=successLabel+' failed: '+e.message;}
 }
+
+// Browser-native speech preview: no external API, account, or credits.
+const voiceSelect=$('deviceVoice'),voiceStatus=$('deviceVoiceStatus');
+function loadDeviceVoices(){const list=window.speechSynthesis? speechSynthesis.getVoices():[];voiceSelect.innerHTML='';if(!list.length){voiceSelect.add(new Option('No browser voices found',''));voiceStatus.textContent='No speech voices are exposed by this browser. Try Chrome and check device text-to-speech settings.';return;}
+list.forEach((v,i)=>{const opt=new Option(v.name+' · '+v.lang,i);opt.dataset.voiceName=v.name;voiceSelect.add(opt);});
+const femaleHints=/female|woman|zira|samantha|victoria|karen|moira|tessa|serena|aria|jenny|susan|hazel|google uk english female/i;
+const preferred=list.findIndex(v=>femaleHints.test(v.name));if(preferred>=0)voiceSelect.value=String(preferred);
+voiceStatus.textContent=list.length+' device voices found. Choose a voice and preview it; names do not guarantee gender or studio quality.';}
+if('speechSynthesis' in window){loadDeviceVoices();speechSynthesis.onvoiceschanged=loadDeviceVoices;}else{voiceSelect.innerHTML='<option>No speech synthesis support</option>';voiceStatus.textContent='This browser does not support built-in speech synthesis.';}
+$('previewDeviceVoice').onclick=()=>{const text=$('freeNarration').value.trim();if(!text){voiceStatus.textContent='Paste narration text above first.';return;}if(!('speechSynthesis' in window)){voiceStatus.textContent='Speech synthesis is unavailable in this browser.';return;}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const chosen=speechSynthesis.getVoices()[Number(voiceSelect.value)];if(chosen)u.voice=chosen;u.rate=.92;u.pitch=1;u.onstart=()=>voiceStatus.textContent='Playing device voice preview…';u.onend=()=>voiceStatus.textContent='Preview finished. This playback is not attached to the exported video.';u.onerror=()=>voiceStatus.textContent='Voice preview failed. Try another available voice.';speechSynthesis.speak(u);};
+$('stopDeviceVoice').onclick=()=>{if('speechSynthesis' in window)speechSynthesis.cancel();voiceStatus.textContent='Voice preview stopped.';};
 $('makeFreeVoice').onclick=()=>{const text=$('freeNarration').value.trim();if(!text){$('freeAudioStatus').textContent='Paste the narration script first.';return;}attachAudio('/api/free/voice','voice','Free narration',{text,language:/[\u0900-\u097F]/.test(text)?'hi':'en'});};
 $('makeFreeMusic').onclick=()=>attachAudio('/api/free/music','music','Original ambient music');
 
