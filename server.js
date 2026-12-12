@@ -68,6 +68,42 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok:true, agent, model:MODEL, output, usage:data.usageMetadata || null });
     } catch (err) { return send(res, 500, { error:err.message || "Server error" }); }
   }
+  if (req.method === "POST" && url.pathname === "/api/full-workflow") {
+    if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured." });
+    try {
+      const body = await readBody(req);
+      const topic = String(body.topic || "").trim();
+      const audience = String(body.audience || "USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America").slice(0,1000);
+      const languages = String(body.languages || "English master, Hindi guidance, Spanish, Arabic, French, Portuguese").slice(0,1000);
+      if (!topic) return send(res, 400, { error:"Please enter a video topic." });
+      if (topic.length > 5000) return send(res, 413, { error:"Topic is too long." });
+      const prompt = [
+        "Run the Global Rise Media six-role production workflow on this topic: " + topic,
+        "Target audience: " + audience,
+        "Language plan: " + languages,
+        "Return six clearly separated sections in this exact order:",
+        "1 AI MANAGER: goal, audience angle, production plan, risk/approval checklist.",
+        "2 GLOBAL RESEARCH: background and key claims to verify; distinguish established general knowledge from claims needing current primary sources. Never invent citations, URLs, dates, statistics or quotes. State clearly that live web research is not available inside this workflow.",
+        "3 SCRIPT WRITER: complete engaging 5-6 minute English narration script with hook, transitions and scene cues. Avoid unsupported factual claims.",
+        "4 VOICE STUDIO: narration direction, pronunciation/pacing notes and Hindi guidance summary.",
+        "5 VIDEO STUDIO: scene-by-scene visual/editing plan, on-screen text, caption guidance and thumbnail concept. Do not claim to render video or audio.",
+        "6 PUBLISHING DESK: YouTube title, description, chapters (mark estimated), tags, short-form cutdown and localization checklist. Do not upload or publish.",
+        "End with OWNER REVIEW: exact facts, sources, media rights and translation checks still required before publishing.",
+        "Make this a usable first draft, not a generic checklist. Be transparent wherever verification is needed."
+      ].join("\n\n");
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
+        method:"POST",
+        headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
+        body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens:8192 } })
+      });
+      const data = await response.json();
+      if (!response.ok) return send(res, response.status, { error:data.error?.message || "Gemini API request failed", providerCode:data.error?.status || null });
+      const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\n").trim();
+      if (!output) return send(res, 502, { error:"Gemini returned no workflow output." });
+      console.log("Six-role production workflow completed for " + MODEL);
+      return send(res, 200, { ok:true, model:MODEL, topic, output, usage:data.usageMetadata || null });
+    } catch (err) { return send(res, 500, { error:err.message || "Workflow failed" }); }
+  }
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error:"Method not allowed" });
   let pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
   const target = path.resolve(ROOT, "." + pathname);
