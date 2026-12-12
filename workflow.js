@@ -33,13 +33,13 @@ function startFullWorkflow(body, config) {
   const targetWords = Math.round(duration * wordsPerMinute);
   pruneJobs();
   const jobId = randomUUID();
-  const job = { ok:true, jobId, status:"queued", progress:0, currentAgent:null, completedAgents:0, agentCount:6, topic, duration, language, targetWords, model:config.model, agents:[], output:"", error:null, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), updatedAtMs:Date.now() };
+  const job = { ok:true, jobId, status:"queued", progress:0, currentAgent:null, completedAgents:0, agentCount:6, topic, duration, language, targetWords, model:config.provider === "cloudflare" ? config.cloudflareModel : config.model, provider:config.provider || "gemini", agents:[], output:"", error:null, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), updatedAtMs:Date.now() };
   jobs.set(jobId, job);
   setImmediate(() => executeWorkflow(job, { ...config, topic, audience, languages, language }));
   return { jobId };
 }
 async function executeWorkflow(job, config) {
-  const { topic, audience, languages, duration, language, apiKey, model } = config;
+  const { topic, audience, languages, duration, language, apiKey, model, provider, cloudflareAccountId, cloudflareApiToken, cloudflareModel } = config;
   const targetWords = job.targetWords;
   const update = (patch) => { Object.assign(job, patch, { updatedAt:new Date().toISOString(), updatedAtMs:Date.now() }); };
   async function runAgent(agent, task, context) {
@@ -60,12 +60,28 @@ async function executeWorkflow(job, config) {
     const timeout = setTimeout(() => controller.abort(), 120000);
     let response, data;
     try {
-      response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-        method:"POST", signal:controller.signal,
-        headers:{ "content-type":"application/json", "x-goog-api-key":apiKey },
-        body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 16384 : 4096, temperature:0.55 } })
-      });
-      data = await response.json();
+      if (provider === "cloudflare") {
+        response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cloudflareAccountId) + "/ai/run/" + encodeURIComponent(cloudflareModel), {
+          method:"POST", signal:controller.signal,
+          headers:{ "content-type":"application/json", "authorization":"Bearer " + cloudflareApiToken },
+          body:JSON.stringify({ messages:[{role:"system",content:"You are the " + agent + " agent in Global Rise AI. Follow the assigned task precisely. Respond in " + language + "."},{role:"user",content:prompt}], max_tokens: agent === "Script Writer" ? 8192 : 2048, temperature:0.55 })
+        });
+        data = await response.json();
+        if (!response.ok || data.success === false) {
+          const msg = data.errors?.map(x=>x.message).join("; ") || data.error || "Cloudflare Workers AI request failed";
+          const error = new Error(msg); error.providerCode = "CLOUDFLARE_ERROR"; error.status = response.status; throw error;
+        }
+        const output = data.result?.response || data.result?.output || data.result?.choices?.[0]?.message?.content || "";
+        if (!String(output).trim()) throw new Error(agent + " returned no text from Cloudflare Workers AI.");
+        return { agent, output:String(output).trim(), usage:data.result?.usage || null, provider:"Cloudflare Workers AI" };
+      } else {
+        response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+          method:"POST", signal:controller.signal,
+          headers:{ "content-type":"application/json", "x-goog-api-key":apiKey },
+          body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 16384 : 4096, temperature:0.55 } })
+        });
+        data = await response.json();
+      }
     } catch (err) {
       throw new Error(err.name === "AbortError" ? agent + " timed out after 120 seconds." : agent + " network error: " + err.message);
     } finally { clearTimeout(timeout); }
