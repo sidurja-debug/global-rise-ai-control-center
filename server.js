@@ -14,7 +14,7 @@ function send(res, status, body, type="application/json; charset=utf-8") {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = "";
-    req.on("data", chunk => { data += chunk; if (data.length > 100000) reject(new Error("Request too large")); });
+    req.on("data", chunk => { data += chunk; if (data.length > 600000) reject(new Error("Request too large (maximum 600 KB).")); });
     req.on("end", () => { try { resolve(JSON.parse(data || "{}")); } catch { reject(new Error("Invalid JSON")); } });
     req.on("error", reject);
   });
@@ -39,6 +39,26 @@ const server = http.createServer(async (req, res) => {
       console.log("Gemini self-test succeeded for model " + MODEL);
       return send(res, 200, { ok:true, model:MODEL, response:output, tested:true });
     } catch (err) { return send(res, 500, { ok:false, error:err.message || "Self-test failed" }); }
+  }
+  if (req.method === "POST" && url.pathname === "/api/voiceover") {
+    if (!process.env.ELEVENLABS_API_KEY) return send(res, 503, { error:"Voice Studio is not connected yet. Add ELEVENLABS_API_KEY as a Railway secret. Do not paste the key into this page." });
+    try {
+      const body = await readBody(req);
+      const text = String(body.text || "").trim();
+      const voiceId = String(body.voiceId || process.env.ELEVENLABS_VOICE_ID || "").trim();
+      if (!text) return send(res, 400, { error:"Paste the approved narration script first." });
+      if (!voiceId) return send(res, 400, { error:"Add an ElevenLabs voice ID in the Voice Studio field or Railway variable ELEVENLABS_VOICE_ID." });
+      if (text.length > 100000) return send(res, 413, { error:"Script exceeds the 100,000-character Eleven v4 limit. Split it into sections." });
+      const response = await fetch("https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(voiceId) + "?output_format=mp3_44100_128", {
+        method:"POST",
+        headers:{ "content-type":"application/json", "xi-api-key":process.env.ELEVENLABS_API_KEY, "accept":"audio/mpeg" },
+        body:JSON.stringify({ text, model_id:"eleven_v4", voice_settings:{ stability:0.55, similarity_boost:0.8, style:0.35, use_speaker_boost:true } })
+      });
+      if (!response.ok) return send(res, response.status, { error:"ElevenLabs voice generation failed: " + (await response.text()).slice(0,1200) });
+      const audio = Buffer.from(await response.arrayBuffer());
+      res.writeHead(200, { "content-type":"audio/mpeg", "content-length":audio.length, "content-disposition":"attachment; filename=global-rise-narration.mp3", "cache-control":"no-store", "x-content-type-options":"nosniff" });
+      return res.end(audio);
+    } catch (err) { return send(res, 500, { error:err.message || "Voice generation failed." }); }
   }
   if (req.method === "POST" && url.pathname === "/api/generate") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured yet. Add GEMINI_API_KEY in Railway Variables." });
@@ -75,7 +95,7 @@ const server = http.createServer(async (req, res) => {
       const topic = String(body.topic || "").trim();
       const audience = String(body.audience || "USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America").slice(0,1000);
       const languages = String(body.languages || "English master, Hindi guidance, Spanish, Arabic, French, Portuguese").slice(0,1000);
-      const duration = Math.min(8, Math.max(2, Number(body.duration) || 4));
+      const duration = Math.min(60, Math.max(15, Number(body.duration) || 15));
       const targetWords = Math.round(duration * 145);
       if (!topic) return send(res, 400, { error:"Please enter a video topic." });
       if (topic.length > 5000) return send(res, 413, { error:"Topic is too long." });
@@ -86,7 +106,7 @@ const server = http.createServer(async (req, res) => {
           "Project topic: " + topic,
           "Target audience: " + audience,
           "Language plan: " + languages,
-          "Target video runtime: " + duration + " minutes.",
+          "Target video runtime: " + duration + " minutes. Target approximately " + targetWords + " spoken words. For long videos, write a complete, detailed narration and do not compress into an outline.",
           "Your task: " + task,
           context ? "Approved upstream work to use:\\n" + context : "",
           "Be accurate. Do not invent sources, URLs, dates, statistics, quotes, or completed actions.",
@@ -95,7 +115,7 @@ const server = http.createServer(async (req, res) => {
         const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
           method:"POST",
           headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
-          body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 8192 : 3072, temperature:0.6 } })
+          body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 16384 : 4096, temperature:0.6 } })
         });
         const data = await response.json();
         if (!response.ok) {
@@ -147,11 +167,19 @@ const server = http.createServer(async (req, res) => {
  <p class="foot"><strong>स्पष्ट स्थिति:</strong> अब छह एजेंट अलग-अलग Gemini चरणों में काम करते हैं और अपने-अपने परिणाम अगले चरण को देते हैं। वे अभी एक ही backend में orchestrated हैं, अलग-अलग स्वतंत्र सेवाएँ नहीं। Backend Gemini API के <code>generateContent</code> endpoint का उपयोग करता है; Google के आधिकारिक JavaScript दस्तावेज़ में यह API method समर्थित है।</p>
  <p>Topic, audience और languages चुनें। छह चरणों में production package बनेगा। Live web fact-check, AI audio/video rendering और YouTube publishing अभी जुड़े नहीं हैं।</p>
  <div class="field"><label for="grAllTopic">Production topic</label><textarea id="grAllTopic" placeholder="Example: How AI is changing education around the world"></textarea></div>
- <div class="field"><label for="grAllAudience">Target audience</label><input id="grAllAudience" value="USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America"></div>\n <div class="field"><label for="grAllLanguages">Language plan</label><input id="grAllLanguages" value="English master, Hindi guidance, Spanish, Arabic, French, Portuguese"></div>\n <div class="field"><label for="grAllDuration">Video duration</label><select id="grAllDuration"><option value="4" selected>4 minutes</option><option value="5">5 minutes</option><option value="6">6 minutes</option><option value="7">7 minutes</option><option value="8">8 minutes</option></select></div>
+ <div class="field"><label for="grAllAudience">Target audience</label><input id="grAllAudience" value="USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America"></div>\n <div class="field"><label for="grAllLanguages">Language plan</label><input id="grAllLanguages" value="English master, Hindi guidance, Spanish, Arabic, French, Portuguese"></div>\n <div class="field"><label for="grAllDuration">Video duration (15–60 minutes)</label><select id="grAllDuration"><option value="15" selected>15 minutes</option><option value="20">20 minutes</option><option value="25">25 minutes</option><option value="30">30 minutes</option><option value="40">40 minutes</option><option value="45">45 minutes</option><option value="50">50 minutes</option><option value="60">60 minutes</option></select></div>
  <button id="grRunAll" type="button">Run all 6 agents</button>
  <div class="field"><label>Complete six-agent output</label><div id="grAllOutput" class="result" aria-live="polite">Your complete production package will appear here.</div></div>
  <button id="grAllDownload" type="button" style="display:none">Download production package</button>
- <div id="grAllStatus" class="status" aria-live="polite"></div> <p class="foot">Free Tier quotas and model availability are controlled by Google. Do not enter passwords or private personal data. Publishing is not connected.</p>
+ <div id="grAllStatus" class="status" aria-live="polite"></div> <p class="foot">15–60 minute scripts target about 145 spoken words/minute. Long scripts may take longer and are subject to Gemini output limits. Audio generation requires an ElevenLabs API key configured securely in Railway; usage may be paid.</p>
+ <hr style="border-color:#26364d;margin:22px 0">
+ <h2>Voice Studio — Professional Long-form Narration</h2>
+ <p>ElevenLabs v4 expressive narration. Designed for 15–60 minute voiceovers; long-form limit 100,000 characters. Generation requires your ElevenLabs API key and voice ID in secure Railway variables. Paid usage may apply.</p>
+ <div class="field"><label for="grVoiceId">ElevenLabs Voice ID (optional if saved in Railway)</label><input id="grVoiceId" placeholder="Paste a voice ID from your ElevenLabs account"></div>
+ <div class="field"><label for="grVoiceScript">Approved narration script</label><textarea id="grVoiceScript" style="min-height:220px" placeholder="Paste the final narration script here (up to 100,000 characters)."></textarea></div>
+ <button id="grMakeVoice" type="button">Generate professional MP3 voiceover</button>
+ <div id="grVoiceStatus" class="status" aria-live="polite"></div>
+ <a id="grVoiceDownload" style="display:none" download="global-rise-narration.mp3">Download generated narration MP3</a>
  <hr style="border-color:#26364d;margin:22px 0">
  <h2>Global Rise Media — Media Studio Handoff</h2>
  <p>यहाँ से अपने तैयार script और production package को editing desk तक ले जाएँ। ये verified workspace links हैं; dashboard से external editor की direct API automation अभी configured नहीं है।</p>
@@ -184,6 +212,19 @@ const server = http.createServer(async (req, res) => {
   finally{run.disabled=false;run.textContent="Run Gemini Agent";}
  });
  let fullText="";
+ const voiceBtn=$("grMakeVoice"), voiceStatus=$("grVoiceStatus"), voiceDownload=$("grVoiceDownload");
+ let voiceObjectUrl="";
+ voiceBtn.addEventListener("click",async()=>{
+  const narration=$("grVoiceScript").value.trim();
+  if(!narration){voiceStatus.textContent="पहले final narration script paste करें।";return;}
+  voiceBtn.disabled=true;voiceBtn.textContent="Generating voice…";voiceStatus.textContent="ElevenLabs v4 से natural narration तैयार हो रही है…";voiceDownload.style.display="none";
+  try{
+   const r=await fetch("/api/voiceover",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:narration,voiceId:$("grVoiceId").value.trim()})});
+   if(!r.ok){let e={};try{e=await r.json()}catch{}throw new Error(e.error||"Voice generation failed.");}
+   const blob=await r.blob();if(voiceObjectUrl)URL.revokeObjectURL(voiceObjectUrl);voiceObjectUrl=URL.createObjectURL(blob);voiceDownload.href=voiceObjectUrl;voiceDownload.style.display="inline-block";voiceStatus.textContent="Voiceover ready. MP3 file generated successfully.";
+  }catch(e){voiceStatus.textContent=e.message;}
+  finally{voiceBtn.disabled=false;voiceBtn.textContent="Generate professional MP3 voiceover";}
+ });
  const allBtn=$("grRunAll"), allOut=$("grAllOutput"), allStatus=$("grAllStatus"), allDownload=$("grAllDownload");
  allBtn.addEventListener("click",async()=>{
   const topic=$("grAllTopic").value.trim();
