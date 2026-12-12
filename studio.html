@@ -45,19 +45,7 @@
 <button id="render" disabled>Render WebM video</button><canvas id="canvas" width="1280" height="720"></canvas>
 <div id="renderStatus" class="status">पहले छह एजेंट चलाएँ।</div><a id="videoLink" hidden download="global-rise-media-video.webm">Download final video</a>
 </section>
-<section class="panel" id="falVideoStudio">
-<h2>🎬 fal.ai — Cinematic Video Studio</h2>
-<p>यह H3 Max मॉडल से text-to-video बनाएगा। कीमत: <strong>$0.05 प्रति सेकंड</strong> (मॉडल की प्रकाशित दर; टैक्स/अन्य शुल्क अलग हो सकते हैं)। 5 सेकंड लगभग $0.25 और 15 सेकंड लगभग $0.75। हर generation से पहले आपकी पुष्टि ली जाएगी।</p>
-<div class="field"><label for="falOwnerToken">Owner protection token</label><input id="falOwnerToken" type="password" autocomplete="off" placeholder="अपना token यहाँ डालें (chat में नहीं)"></div>
-<div class="field"><label for="falPrompt">Cinematic video prompt</label><textarea id="falPrompt" placeholder="Describe the scene, camera movement, lighting, subject and visual style…"></textarea></div>
-<div class="field"><label for="falDuration">Duration</label><select id="falDuration"><option value="5">5 seconds · approx. $0.25</option><option value="10">10 seconds · approx. $0.50</option><option value="15">15 seconds · approx. $0.75</option></select></div>
-<div class="field"><label for="falResolution">Resolution</label><select id="falResolution"><option value="480P">480P</option><option value="768P" selected>768P (recommended)</option><option value="1080P">1080P (refined)</option></select></div>
-<button id="falGenerateVideo" type="button">Generate cinematic video</button>
-<div id="falVideoStatus" class="status">fal.ai key और owner token Railway में सुरक्षित रूप से configure होने के बाद उपलब्ध होगा।</div>
-<video id="falVideoPreview" controls playsinline style="display:none;width:100%;border-radius:12px;margin-top:12px"></video>
-<a id="falVideoDownload" hidden download="global-rise-cinematic-video.mp4">Download generated video</a>
-<p class="small muted">यह बटन केवल आपकी स्पष्ट पुष्टि के बाद generation शुरू करता है। API key कभी browser में नहीं भेजी जाती।</p>
-</section>
+<section class="panel"><h2>🛡️ Zero-cost protection</h2><p>fal.ai cinematic paid generation और paid voice API बंद हैं। इस dashboard में कोई fal.ai या ElevenLabs खर्च नहीं होगा।</p></section>
 <section class="panel" id="integrationPanel">
 <h2>🔌 Global Rise AI — Tool Connections</h2>
 <p>सभी media tools इसी dashboard के server से चलेंगे। API keys केवल Railway Variables में रखें; इस page या chat में secret key paste न करें।</p>
@@ -86,22 +74,4 @@ const recorder=new MediaRecorder(stream);const chunks=[];recorder.ondataavailabl
 }catch(e){$("renderStatus").textContent="Render error: "+e.message;$("render").disabled=false;}};
 draw("Your global story starts here",null);
 })();
-\nasync function runFalVideo(){
- const btn=document.getElementById("falGenerateVideo"),status=document.getElementById("falVideoStatus"),token=document.getElementById("falOwnerToken").value.trim(),prompt=document.getElementById("falPrompt").value.trim(),duration=Number(document.getElementById("falDuration").value),resolution=document.getElementById("falResolution").value;
- if(!token||!prompt){status.textContent="Owner token और video prompt दोनों भरें।";return;}
- const estimate=(duration*0.05).toFixed(2);
- if(!confirm("fal.ai cinematic video generation शुरू करें؟\nتقریباً लागत: $"+estimate+" USD ("+duration+" सेकंड)। वास्तविक शुल्क बदल सकता है।"))return;
- btn.disabled=true;status.textContent="fal.ai में video job भेज रहे हैं…";
- try{
-  const r=await fetch("/api/fal/video",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ownerToken:token,prompt,duration,resolution})});const d=await r.json();if(!r.ok)throw new Error(d.error||"fal.ai request failed");
-  status.textContent="Job accepted · "+d.requestId+" · status check हो रहा है…";
-  let done=false;
-  while(!done){
-   await new Promise(resolve=>setTimeout(resolve,5000));
-   const p=await fetch(d.statusUrl+"?ownerToken="+encodeURIComponent(token));const s=await p.json();if(!p.ok)throw new Error(s.error||"fal.ai status check failed");
-   if(s.status==="COMPLETED"){done=true;if(!s.videoUrl)throw new Error("Job complete हुआ, लेकिन video URL नहीं मिला।");const v=document.getElementById("falVideoPreview"),a=document.getElementById("falVideoDownload");v.src=s.videoUrl;v.style.display="block";a.href=s.videoUrl;a.hidden=false;status.textContent="Cinematic video तैयार है।";}else status.textContent="fal.ai processing… "+(s.queuePosition==null?"":("Queue position: "+s.queuePosition));
-  }
- }catch(e){status.textContent="fal.ai: "+e.message;}finally{btn.disabled=false;}
-}
-document.getElementById("falGenerateVideo")?.addEventListener("click",runFalVideo);
-async function loadIntegrations(){const box=document.getElementById("integrationStatus");if(!box)return;try{const r=await fetch("/api/integrations");const d=await r.json();box.textContent=d.integrations.map(x=>(x.connected?"🟢 CONNECTED":"⚪ NOT CONNECTED")+"  "+x.name+(x.connected?"":" — Railway variable: "+x.requirement)).join("\\n");}catch(e){box.textContent="Connection status unavailable: "+e.message;}}\ndocument.getElementById("refreshIntegrations")?.addEventListener("click",loadIntegrations);loadIntegrations();\n</script></body></html>
+\nasync function loadIntegrations(){const box=document.getElementById("integrationStatus");if(!box)return;try{const r=await fetch("/api/integrations");const d=await r.json();box.textContent=d.integrations.map(x=>(x.connected?"🟢 CONNECTED":"⚪ NOT CONNECTED")+"  "+x.name+(x.connected?"":" — Railway variable: "+x.requirement)).join("\\n");}catch(e){box.textContent="Connection status unavailable: "+e.message;}}\ndocument.getElementById("refreshIntegrations")?.addEventListener("click",loadIntegrations);loadIntegrations();\n</script></body></html>
