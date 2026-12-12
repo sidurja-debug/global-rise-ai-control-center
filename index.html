@@ -85,6 +85,66 @@ $("grRender").addEventListener("click",async()=>{const t=lines();if(!t.length){$
 draw("Your global story starts here",null);
 })();
 </script>
+
+<style>
+.workspace{margin-top:22px}.workspace .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.workspace textarea{min-height:130px}.workspace .small{font-size:13px;color:var(--muted)}.workspace .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.workspace button.secondary{background:#253b55;color:#eaf4ff;border:1px solid #48627e}.workspace .status{font-size:13px;color:#9af0d9;min-height:22px}.workspace .counter{font-size:12px;color:#9fb0c7}
+</style>
+<section class="panel workspace" id="grWorkspace">
+<h2>Global Rise AI — Unified Production Workspace</h2>
+<p>एक ही जगह पर प्रोजेक्ट, रिसर्च नोट्स, स्क्रिप्ट, भाषा संस्करण, वॉइस निर्देश और पब्लिशिंग तैयारी रखें। आपका काम इस ब्राउज़र में सेव होगा।</p>
+<div class="cols">
+<div class="field"><label for="wsName">Project / video name</label><input id="wsName" placeholder="Global story title"></div>
+<div class="field"><label for="wsTopic">Topic / main question</label><input id="wsTopic" placeholder="What is the story about?"></div>
+<div class="field"><label for="wsAudience">Audience</label><input id="wsAudience" value="USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America"></div>
+<div class="field"><label for="wsLang">Language plan</label><input id="wsLang" value="English master; Hindi; Spanish; Arabic; French; Portuguese"></div>
+</div>
+<div class="field"><label for="wsResearch">Research desk — source, date, key fact, verification status (one source per line)</label><textarea id="wsResearch" placeholder="Publisher | URL | date | claim checked | notes"></textarea></div>
+<div class="field"><label for="wsScript">Master script</label><textarea id="wsScript" rows="12" placeholder="Paste or write your verified narration here..."></textarea><div class="counter" id="wsWords">0 words</div></div>
+<div class="cols">
+<div class="field"><label for="wsHindi">Hindi adaptation</label><textarea id="wsHindi" placeholder="Hindi script / translation"></textarea></div>
+<div class="field"><label for="wsSpanish">Spanish adaptation</label><textarea id="wsSpanish" placeholder="Spanish script / translation"></textarea></div>
+<div class="field"><label for="wsArabic">Arabic adaptation</label><textarea id="wsArabic" placeholder="Arabic script / translation"></textarea></div>
+<div class="field"><label for="wsFrench">French adaptation</label><textarea id="wsFrench" placeholder="French script / translation"></textarea></div>
+</div>
+<div class="cols">
+<div class="field"><label for="wsVoice">Voice direction / pronunciation</label><textarea id="wsVoice" placeholder="Accent, pace, names, pronunciation, emotion"></textarea></div>
+<div class="field"><label for="wsEdit">Editing / visual plan</label><textarea id="wsEdit" placeholder="Scene order, B-roll, charts, transitions, music rights"></textarea></div>
+<div class="field"><label for="wsTitle">YouTube title</label><input id="wsTitle" placeholder="Search-friendly title"></div>
+<div class="field"><label for="wsDesc">Description, chapters and sources</label><textarea id="wsDesc" placeholder="Video description, timestamps, source links"></textarea></div>
+<div class="field"><label for="wsTags">Tags / hashtags</label><input id="wsTags" placeholder="#GlobalRiseMedia #WorldNews"></div>
+<div class="field"><label for="wsThumb">Thumbnail headline</label><input id="wsThumb" placeholder="Short readable headline"></div>
+</div>
+<div class="field"><label for="wsShort">Shorts / Reels cut-down script</label><textarea id="wsShort" placeholder="30–60 second vertical version"></textarea></div>
+<div class="field"><label for="wsStatus">Production stage</label><select id="wsStatus"><option>Research</option><option>Script</option><option>Translation</option><option>Voice</option><option>Editing</option><option>Quality review</option><option>Awaiting owner approval</option><option>Approved for publishing</option><option>Published</option></select></div>
+<label style="display:flex;gap:10px;align-items:center;margin:12px 0"><input id="wsApproval" type="checkbox" style="width:auto"> I approve this final video for publishing (approval record only; no upload happens here)</label>
+<div class="actions">
+<button id="wsSave" type="button">Save project</button>
+<button id="wsExport" type="button" class="secondary">Export project JSON</button>
+<button id="wsText" type="button" class="secondary">Download complete production TXT</button>
+<button id="wsClear" type="button" class="secondary">Clear workspace</button>
+</div>
+<div class="status" id="wsStatusMsg" aria-live="polite">Autosave is on for this browser.</div>
+<p class="small">Limitations: local browser save is not cloud sync. Research fields do not fetch or verify facts automatically. Language boxes are for reviewed translations. Upload/publish requires secure channel integration and a separate confirmation.</p>
+</section>
+<script>
+(()=> {
+const ids=["wsName","wsTopic","wsAudience","wsLang","wsResearch","wsScript","wsHindi","wsSpanish","wsArabic","wsFrench","wsVoice","wsEdit","wsTitle","wsDesc","wsTags","wsThumb","wsShort","wsStatus","wsApproval"];
+const $=id=>document.getElementById(id),key="globalRiseUnifiedWorkspaceV1";
+const collect=()=>Object.fromEntries(ids.map(id=>[id,$(id).type==="checkbox"?$(id).checked:$(id).value]));
+const fill=o=>ids.forEach(id=>{if(o&&o[id]!==undefined){if($(id).type==="checkbox")$(id).checked=!!o[id];else $(id).value=o[id];}});
+const say=t=>{$("wsStatusMsg").textContent=t;};
+const save=()=>{try{localStorage.setItem(key,JSON.stringify(collect()));say("Project saved in this browser.");}catch(e){say("Browser storage is unavailable or full. Export JSON to keep a backup.");}};
+const download=(name,data,type)=>{const u=URL.createObjectURL(new Blob([data],{type}));const a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+try{const old=localStorage.getItem(key);if(old)fill(JSON.parse(old));}catch(e){}
+$("wsSave").addEventListener("click",save);
+$("wsExport").addEventListener("click",()=>download("global-rise-project.json",JSON.stringify(collect(),null,2),"application/json"));
+$("wsText").addEventListener("click",()=>{const o=collect();const out=Object.entries(o).map(([k,v])=>k.toUpperCase()+"\n"+String(v)+"\n").join("\n");download("global-rise-complete-production.txt",out,"text/plain;charset=utf-8");});
+$("wsClear").addEventListener("click",()=>{if(!confirm("Clear all fields in this workspace? Export your project first if needed."))return;ids.forEach(id=>{if($(id).type==="checkbox")$(id).checked=false;else $(id).value="";});localStorage.removeItem(key);say("Workspace cleared.");});
+$("wsScript").addEventListener("input",()=>{$("wsWords").textContent=$("wsScript").value.trim().split(/\s+/).filter(Boolean).length+" words";});
+ids.forEach(id=>$(id).addEventListener("change",save));
+$("wsScript").dispatchEvent(new Event("input"));
+})();
+</script>
 </main>
 <script>
 const $=id=>document.getElementById(id);
