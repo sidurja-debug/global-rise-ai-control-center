@@ -236,30 +236,26 @@ const server = http.createServer(async (req, res) => {
   }
   async function getFreePremadeVoices() {
     if (!process.env.ELEVENLABS_API_KEY) throw new Error("Natural voice service is not configured.");
-    const headers={"xi-api-key":process.env.ELEVENLABS_API_KEY,"accept":"application/json"};
-    const fetchList=async(query)=>{
-      const r=await fetch("https://api.elevenlabs.io/v2/voices?"+query,{headers});
-      const d=await r.json();
-      if(!r.ok) throw new Error(d.detail?.message||d.detail||"ElevenLabs voice list unavailable");
-      return Array.isArray(d.voices)?d.voices:[];
-    };
-    let voices=await fetchList("category=premade&page_size=100&language=hi&include_total_count=false");
-    if(!voices.length) voices=await fetchList("category=premade&page_size=100&include_total_count=false");
-    return voices.filter(v=>v.voice_id && v.category==="premade").map(v=>({
-      id:v.voice_id,name:v.name||"Natural voice",labels:v.labels||{},
-      description:v.description||"",previewUrl:v.preview_url||null
-    }));
+    const r=await fetch("https://api.elevenlabs.io/v2/voices?category=premade&page_size=100",{
+      headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"accept":"application/json"}
+    });
+    const d=await r.json();
+    if(!r.ok) throw new Error(d.detail?.message||d.detail||"ElevenLabs voice list unavailable");
+    return (Array.isArray(d.voices)?d.voices:[])
+      .filter(v=>v.voice_id && v.category==="premade")
+      .map(v=>({id:v.voice_id,name:v.name||"Natural voice",labels:v.labels||{},
+        description:v.description||"",previewUrl:v.preview_url||null}));
   }
   if (req.method === "GET" && url.pathname === "/api/voice-options") {
     try {
       const voices=await getFreePremadeVoices();
-      return send(res,200,{ok:true,voices,source:"ElevenLabs premade voices",note:"Free API compatible voices only"});
+      return send(res,200,{ok:true,voices,source:"ElevenLabs premade voices",note:"Only premade voices are listed; Voice Library voices require a paid API plan."});
     } catch(err) { return send(res,502,{error:err.message||"Voice list could not be loaded."}); }
   }
   if (req.method === "POST" && url.pathname === "/api/free/voice") {
     try {
       const body=await readBody(req);
-      const text=String(body.text||"").trim().slice(0,12000);
+      const text=String(body.text||"").trim().slice(0,10000);
       const voiceId=String(body.voiceId||"");
       if(!text) return send(res,400,{error:"Narration text is required."});
       if(!voiceId) return send(res,400,{error:"Please choose a natural voice."});
@@ -271,7 +267,7 @@ const server = http.createServer(async (req, res) => {
         headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"content-type":"application/json","accept":"audio/mpeg"},
         body:JSON.stringify({text,model_id:"eleven_multilingual_v2",voice_settings:{stability:0.48,similarity_boost:0.82,style:0.25,use_speaker_boost:true}})
       });
-      if(!response.ok){const detail=(await response.text()).slice(0,500);return send(res,response.status,{error:"Natural voice generation failed: "+detail});}
+      if(!response.ok){const raw=(await response.text()).slice(0,500);let detail=raw;try{const parsed=JSON.parse(raw);detail=parsed.detail?.message||parsed.detail?.type||parsed.detail||raw;}catch{}return send(res,response.status,{error:"ElevenLabs narration failed: "+String(detail)});}
       const audio=Buffer.from(await response.arrayBuffer());
       res.writeHead(200,{"content-type":"audio/mpeg","content-disposition":'attachment; filename="global-rise-natural-narration.mp3"',"cache-control":"no-store"});
       return res.end(audio);
