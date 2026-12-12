@@ -25,6 +25,17 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && url.pathname === "/api/health") {
     return send(res, 200, { ok:true, provider:"Google Gemini API", model:MODEL, configured:!!process.env.GEMINI_API_KEY });
   }
+  if (req.method === "GET" && url.pathname === "/api/integrations") {
+    const integrations = [
+      { id:"gemini", name:"Gemini AI Agents", connected:!!process.env.GEMINI_API_KEY, requirement:"GEMINI_API_KEY" },
+      { id:"elevenlabs", name:"ElevenLabs Voice", connected:!!process.env.ELEVENLABS_API_KEY, requirement:"ELEVENLABS_API_KEY" },
+      { id:"runway", name:"Runway Video", connected:!!process.env.RUNWAY_API_KEY, requirement:"RUNWAY_API_KEY" },
+      { id:"fal", name:"fal.ai Media Models", connected:!!(process.env.FAL_KEY || process.env.FAL_API_KEY), requirement:"FAL_KEY" },
+      { id:"descript", name:"Descript Editing", connected:!!process.env.DESCRIPT_API_KEY, requirement:"DESCRIPT_API_KEY" },
+      { id:"youtube", name:"YouTube Publishing", connected:!!(process.env.YOUTUBE_CLIENT_ID && process.env.YOUTUBE_CLIENT_SECRET && process.env.YOUTUBE_REFRESH_TOKEN), requirement:"YOUTUBE_CLIENT_ID + YOUTUBE_CLIENT_SECRET + YOUTUBE_REFRESH_TOKEN" }
+    ];
+    return send(res, 200, { ok:true, integrations, note:"Readiness only; no generation or publishing is started." });
+  }
   if (req.method === "GET" && url.pathname === "/api/self-test") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { ok:false, error:"GEMINI_API_KEY is missing" });
     try {
