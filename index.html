@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Global Rise AI | Control Center</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#131f32;--line:#26364d;--muted:#9fb0c7;--text:#f4f7fb;--accent:#66d9c2}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0%,#1a3550 0,transparent 35%),var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:1100px;margin:auto;padding:28px 18px 60px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.brand{font-weight:800;letter-spacing:.04em}.pill{border:1px solid #426b68;color:#9af0d9;border-radius:999px;padding:6px 11px;font-size:12px}
+h1{font-size:clamp(32px,6vw,54px);line-height:1.06;margin:36px 0 12px}h1 span{color:var(--accent)}p{color:var(--muted)}.hero{max-width:760px;margin-bottom:28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:22px 0}.card,.panel{background:linear-gradient(145deg,#17263b,#101a2a);border:1px solid var(--line);border-radius:18px;padding:18px}.card small{color:var(--accent);font-weight:700}.card h3{margin:8px 0 4px}.card p{margin:0;font-size:14px}
+.panel{margin-top:20px}.panel h2{margin:0 0 8px}.field{display:grid;gap:7px;margin:14px 0}label{font-weight:650}input,textarea,select{width:100%;background:#0b1422;color:var(--text);border:1px solid #344760;border-radius:10px;padding:12px;font:inherit}textarea{min-height:110px;resize:vertical}button{background:var(--accent);color:#08201d;border:0;border-radius:10px;padding:12px 17px;font-weight:800;font-size:15px}button:active{transform:translateY(1px)}.result{white-space:pre-wrap;background:#0b1422;border:1px solid var(--line);border-radius:12px;padding:14px;color:#d9e6f4;min-height:55px}.note{font-size:13px;border-left:3px solid #e8b75d;padding:9px 12px;background:#241f16;color:#f1d7a4;border-radius:6px}.foot{margin-top:28px;font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body><main>
+<div class="top"><div class="brand">🌐 GLOBAL RISE MEDIA</div><div class="pill">GLOBAL RISE AI · FOUNDATION</div></div>
+<section class="hero"><h1>Your global media<br><span>control center.</span></h1><p>Plan multilingual content, coordinate six specialist agents, and prepare production briefs for audiences around the world.</p></section>
+<div class="grid">
+<div class="card"><small>01 · COORDINATION</small><h3>AI Manager</h3><p>Organizes the workflow and tracks each production stage.</p></div>
+<div class="card"><small>02 · DISCOVERY</small><h3>Global Research</h3><p>Research brief, trend checks, source verification and regional context.</p></div>
+<div class="card"><small>03 · WRITING</small><h3>Script Writer</h3><p>Scripts, hooks, titles, descriptions and language adaptations.</p></div>
+<div class="card"><small>04 · NARRATION</small><h3>Voice Studio</h3><p>Voiceover planning and multilingual narration requirements.</p></div>
+<div class="card"><small>05 · EDITING</small><h3>Video Studio</h3><p>Shot list, subtitles, thumbnail and edit instructions.</p></div>
+<div class="card"><small>06 · DISTRIBUTION</small><h3>Publishing Desk</h3><p>Platform-ready metadata and an owner approval checkpoint.</p></div>
+</div>
+<section class="panel"><h2>Create a production brief</h2><p>Enter a topic to prepare a structured handoff brief. This planner runs in your browser; it does not generate AI research, audio or video yet.</p>
+<div class="field"><label for="topic">Video topic</label><input id="topic" placeholder="e.g. How AI is changing global education"></div>
+<div class="field"><label for="audience">Target audience / regions</label><input id="audience" value="USA, UK, Canada, Australia, Europe, Middle East, India"></div>
+<div class="field"><label for="languages">Languages</label><input id="languages" value="English voice; Hindi guidance; adapt for local audiences"></div>
+<div class="field"><label for="format">Video format</label><select id="format"><option>Documentary · 6–8 minutes</option><option>YouTube explainer · 3–5 minutes</option><option>YouTube Short · 30–60 seconds</option><option>News update · 2–3 minutes</option></select></div>
+<button id="make">Prepare production brief</button>
+<div class="field"><label>Production brief</label><div class="result" id="result" aria-live="polite">Your brief will appear here.</div></div>
+<button id="copy" type="button">Copy brief</button>
+<div class="note" style="margin-top:16px">Publishing is not automatic. Keep final upload and public posting behind your approval.</div>
+</section>
+<p class="foot">Global Rise AI · Built as a foundation for Global Rise Media. Live AI services, secure backend, media rendering and channel integrations must be connected before autonomous production is available.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+$("make").addEventListener("click",()=>{
+ const topic=$("topic").value.trim(); if(!topic){$("result").textContent="Please enter a video topic first.";return;}
+ $("result").textContent=[
+ "GLOBAL RISE AI — PRODUCTION BRIEF",
+ "Topic: "+topic,
+ "Audience: "+$("audience").value,
+ "Languages: "+$("languages").value,
+ "Format: "+$("format").value,
+ "",
+ "AI MANAGER: Coordinate research → script → narration → edit → approval.",
+ "GLOBAL RESEARCH: Verify key facts, dates, regional relevance and reliable sources.",
+ "SCRIPT WRITER: Create a strong hook, structured story, accurate script, title and description.",
+ "VOICE STUDIO: Prepare natural narration and pronunciation notes for selected languages.",
+ "VIDEO STUDIO: Prepare shot list, visual direction, captions and thumbnail concept.",
+ "PUBLISHING DESK: Prepare platform metadata; wait for owner approval before publishing.",
+ "",
+ "QUALITY CHECK: Fact-check claims, clear rights for media, review translations and confirm final export."
+ ].join("\n");
+});
+$("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("result").textContent);$("copy").textContent="Copied";setTimeout(()=>$("copy").textContent="Copy brief",1600)}catch(e){$("copy").textContent="Select and copy the brief";}});
+</script></body></html>
