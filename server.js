@@ -234,26 +234,38 @@ const server = http.createServer(async (req, res) => {
       return send(res,200,{ok:true,ideas,headlineCount:shortlist.length,checkedAt:new Date().toISOString()});
     } catch(err) { return send(res,502,{error:err.name==="AbortError"?"समाचार स्रोत से जवाब आने में समय लगा। फिर कोशिश करें।":err.message||"Topic research failed."}); }
   }
-  const GLOBAL_RISE_VOICE_IDS = ["iWNf11sz1GrUE4ppxTOL","zmh5xhBvMzqR4ZlXgcgL","7qBNUtXRGP0jPi0H4r8k","hpp4J3VqNfWAUOO0d1Us"];
-  if (req.method === "GET" && url.pathname === "/api/voice-options") {
-    if (!process.env.ELEVENLABS_API_KEY) return send(res,503,{error:"Natural voice service is not configured."});
-    const checks = await Promise.all(GLOBAL_RISE_VOICE_IDS.map(async (voiceId,index)=>{
-      try {
-        const r=await fetch("https://api.elevenlabs.io/v1/voices/"+encodeURIComponent(voiceId),{headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"accept":"application/json"}});
-        const d=await r.json();
-        return {id:voiceId,label:"Voice "+(index+1),valid:r.ok,name:r.ok?(d.name||("Voice "+(index+1))):null,error:r.ok?null:(d.detail?.message||d.detail||"Voice ID not available")};
-      } catch(e) { return {id:voiceId,label:"Voice "+(index+1),valid:false,error:"Voice check failed"}; }
+  async function getFreePremadeVoices() {
+    if (!process.env.ELEVENLABS_API_KEY) throw new Error("Natural voice service is not configured.");
+    const headers={"xi-api-key":process.env.ELEVENLABS_API_KEY,"accept":"application/json"};
+    const fetchList=async(query)=>{
+      const r=await fetch("https://api.elevenlabs.io/v2/voices?"+query,{headers});
+      const d=await r.json();
+      if(!r.ok) throw new Error(d.detail?.message||d.detail||"ElevenLabs voice list unavailable");
+      return Array.isArray(d.voices)?d.voices:[];
+    };
+    let voices=await fetchList("category=premade&page_size=100&language=hi&include_total_count=false");
+    if(!voices.length) voices=await fetchList("category=premade&page_size=100&include_total_count=false");
+    return voices.filter(v=>v.voice_id && v.category==="premade").map(v=>({
+      id:v.voice_id,name:v.name||"Natural voice",labels:v.labels||{},
+      description:v.description||"",previewUrl:v.preview_url||null
     }));
-    return send(res,200,{ok:true,voices:checks});
+  }
+  if (req.method === "GET" && url.pathname === "/api/voice-options") {
+    try {
+      const voices=await getFreePremadeVoices();
+      return send(res,200,{ok:true,voices,source:"ElevenLabs premade voices",note:"Free API compatible voices only"});
+    } catch(err) { return send(res,502,{error:err.message||"Voice list could not be loaded."}); }
   }
   if (req.method === "POST" && url.pathname === "/api/free/voice") {
     try {
-      const body = await readBody(req);
-      const text = String(body.text || "").trim().slice(0,12000);
-      const voiceId = String(body.voiceId || GLOBAL_RISE_VOICE_IDS[0]);
-      if (!text) return send(res,400,{error:"Narration text is required."});
-      if (!GLOBAL_RISE_VOICE_IDS.includes(voiceId)) return send(res,400,{error:"Unknown voice selection."});
-      if (!process.env.ELEVENLABS_API_KEY) return send(res,503,{error:"Natural voice service is not configured."});
+      const body=await readBody(req);
+      const text=String(body.text||"").trim().slice(0,12000);
+      const voiceId=String(body.voiceId||"");
+      if(!text) return send(res,400,{error:"Narration text is required."});
+      if(!voiceId) return send(res,400,{error:"Please choose a natural voice."});
+      const voices=await getFreePremadeVoices();
+      const chosen=voices.find(v=>v.id===voiceId);
+      if(!chosen) return send(res,400,{error:"यह आवाज़ Free API सूची में उपलब्ध नहीं है। सूची से दूसरी आवाज़ चुनें।"});
       const response=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
         method:"POST",
         headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"content-type":"application/json","accept":"audio/mpeg"},
