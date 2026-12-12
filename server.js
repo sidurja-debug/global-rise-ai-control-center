@@ -92,59 +92,17 @@ const server = http.createServer(async (req, res) => {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured." });
     try {
       const body = await readBody(req);
-      const topic = String(body.topic || "").trim();
-      const audience = String(body.audience || "USA, UK, Canada, Australia, Europe, Middle East, India, Africa, Latin America").slice(0,1000);
-      const languages = String(body.languages || "English master, Hindi guidance, Spanish, Arabic, French, Portuguese").slice(0,1000);
-      const duration = Math.min(60, Math.max(15, Number(body.duration) || 15));
-      const targetWords = Math.round(duration * 145);
-      if (!topic) return send(res, 400, { error:"Please enter a video topic." });
-      if (topic.length > 5000) return send(res, 413, { error:"Topic is too long." });
-
-      async function runAgent(agent, task, context) {
-        const prompt = [
-          "You are the " + agent + " agent in Global Rise AI. Perform ONLY your assigned role.",
-          "Project topic: " + topic,
-          "Target audience: " + audience,
-          "Language plan: " + languages,
-          "Target video runtime: " + duration + " minutes. Target approximately " + targetWords + " spoken words. For long videos, write a complete, detailed narration and do not compress into an outline.",
-          "Your task: " + task,
-          context ? "Approved upstream work to use:\\n" + context : "",
-          "Be accurate. Do not invent sources, URLs, dates, statistics, quotes, or completed actions.",
-          "If live verification, audio generation, video rendering, or publishing is unavailable, state that plainly. Return useful, production-ready work."
-        ].filter(Boolean).join("\\n\\n");
-        const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
-          method:"POST",
-          headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
-          body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 16384 : 4096, temperature:0.6 } })
-        });
-        const data = await response.json();
-        if (!response.ok) {
-          const error = new Error(data.error?.message || "Gemini API request failed");
-          error.status = response.status;
-          error.providerCode = data.error?.status || null;
-          throw error;
-        }
-        const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\\n").trim();
-        if (!output) throw new Error(agent + " returned no text.");
-        return { agent, output, usage:data.usageMetadata || null };
-      }
-
-      const agents = [];
-      agents.push(await runAgent("AI Manager", "Create the editorial brief, audience angle, success criteria, sequence of work, and risks. Do not write the full script yet.", ""));
-      agents.push(await runAgent("Global Research", "Create a research brief. Separate stable background knowledge from claims that need current primary-source verification. Live web research is not available in this backend; do not fabricate citations.", agents[0].output));
-      agents.push(await runAgent("Script Writer", "Write the complete English narration for about " + duration + " minutes: approximately " + targetWords + " spoken words, excluding headings and scene notes. Include a strong hook, clear transitions, and scene cues. Do not replace it with an outline.", agents.slice(0,2).map(x=>x.agent+"\\n"+x.output).join("\\n\\n")));
-      agents.push(await runAgent("Voice Studio", "Prepare a voice-production sheet for the approved script: delivery, pacing, pronunciation, pauses, emotion, and translation guidance. Do not claim an audio file was generated.", agents[2].output));
-      agents.push(await runAgent("Video Studio", "Create a scene-by-scene production plan matched to the script, with visuals, B-roll ideas, on-screen text, caption notes, thumbnail concept, music-rights cautions, and edit timing. Do not claim a rendered video exists.", agents[2].output));
-      agents.push(await runAgent("Publishing Desk", "Prepare YouTube title options, description, estimated chapters, tags, hashtags, pinned comment, Shorts cutdown, and localization checklist. Do not upload or publish; owner approval is required.", agents.slice(2,5).map(x=>x.agent+"\\n"+x.output).join("\\n\\n")));
-
-      const output = agents.map((x,i)=>(i+1)+". "+x.agent.toUpperCase()+"\\n\\n"+x.output).join("\\n\\n========================================\\n\\n")
-        + "\\n\\nOWNER REVIEW\\nVerify current facts and sources, check translation quality and media rights, render and review the final video, then obtain explicit owner approval before publishing.";
-      console.log("Six independent agent steps completed for " + MODEL + " on topic: " + topic.slice(0,120));
-      return send(res, 200, { ok:true, model:MODEL, topic, duration, targetWords, agentCount:agents.length, agents, output });
+      const result = startFullWorkflow(body, { apiKey:process.env.GEMINI_API_KEY, model:MODEL });
+      return send(res, 202, { ok:true, accepted:true, jobId:result.jobId, statusUrl:"/api/full-workflow/" + result.jobId, message:"Six-agent workflow accepted. Poll statusUrl for progress." });
     } catch (err) {
-      console.error("Six-agent workflow failed:", err.message);
-      return send(res, err.status || 500, { error:err.message || "Workflow failed", providerCode:err.providerCode || null });
+      return send(res, err.status || 400, { error:err.message || "Invalid workflow request." });
     }
+  }
+  const workflowMatch = url.pathname.match(/^\\/api\\/full-workflow\\/([0-9a-f-]{36})$/i);
+  if (req.method === "GET" && workflowMatch) {
+    const job = getFullWorkflow(workflowMatch[1]);
+    if (!job) return send(res, 404, { error:"Workflow job not found or expired." });
+    return send(res, 200, job);
   }
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error:"Method not allowed" });
   let pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
