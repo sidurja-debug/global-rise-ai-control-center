@@ -211,10 +211,21 @@ const server = http.createServer(async (req, res) => {
       if(!headlines.length) return send(res,502,{error:"Live news headlines अभी उपलब्ध नहीं हैं। थोड़ी देर बाद फिर कोशिश करें।"});
       const shortlist=headlines.slice(0,45);
       const prompt = "You are Global Rise Media's Topic Research Agent. Use ONLY these current news RSS headlines as trend evidence. Select five useful, engaging, globally relevant video topics for a broad audience (USA, UK, Canada, Australia, Europe, Middle East, India, Africa and Latin America). Prefer topics with practical value, broad interest and enough evidence; avoid sensationalism and duplicate angles. Do not invent facts or claim a trend is proven beyond the supplied headlines. Return ONLY valid JSON: {\"ideas\":[{\"title\":\"video topic in simple Hindi\",\"why\":\"why this is timely, grounded in headlines\",\"angle\":\"specific practical video angle\",\"sourceIndexes\":[0,1]}]}. Use 2-4 sourceIndexes per idea, referencing exact zero-based indexes from the list.\nHEADLINES:\n"+shortlist.map((x,i)=>i+". "+x.title+" | "+x.source+" | "+x.published).join("\n");
-      const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(MODEL)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":process.env.GEMINI_API_KEY},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:2500,responseMimeType:"application/json"}})});
-      const data=await response.json();
-      if(!response.ok) return send(res,response.status,{error:data.error?.message||"Topic research AI failed."});
-      let raw=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
+      const aiConfig=activeAIConfig();
+      if(!aiConfig) return send(res,503,{error:"Cloudflare Workers AI या Gemini credentials Railway में configure नहीं हैं।"});
+      let response,data,raw="";
+      if(aiConfig.provider==="cloudflare") {
+        const modelPath=String(aiConfig.cloudflareModel).split("/").map(encodeURIComponent).join("/");
+        response=await fetch("https://api.cloudflare.com/client/v4/accounts/"+encodeURIComponent(aiConfig.cloudflareAccountId)+"/ai/run/"+modelPath,{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+aiConfig.cloudflareApiToken},body:JSON.stringify({messages:[{role:"system",content:"Return only valid JSON matching the requested schema. Do not include markdown."},{role:"user",content:prompt}],max_tokens:2500,temperature:0.35})});
+        data=await response.json();
+        if(!response.ok||data.success===false) return send(res,response.status,{error:data.errors?.map(x=>x.message).join("; ")||data.error||"Cloudflare topic research failed."});
+        raw=String(data.result?.response||data.result?.output||data.result?.choices?.[0]?.message?.content||"").trim();
+      } else {
+        response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(aiConfig.model)+":generateContent",{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":aiConfig.apiKey},body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.35,maxOutputTokens:2500,responseMimeType:"application/json"}})});
+        data=await response.json();
+        if(!response.ok) return send(res,response.status,{error:data.error?.message||"Topic research AI failed."});
+        raw=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("").trim();
+      }
       raw=raw.replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,"");
       const parsed=JSON.parse(raw);
       const ideas=(parsed.ideas||[]).slice(0,5).map(x=>({title:String(x.title||"").slice(0,220),why:String(x.why||"").slice(0,600),angle:String(x.angle||"").slice(0,400),sources:(Array.isArray(x.sourceIndexes)?x.sourceIndexes:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<shortlist.length).slice(0,4).map(i=>({title:shortlist[i].title,url:shortlist[i].url,source:shortlist[i].source}))})).filter(x=>x.title);
