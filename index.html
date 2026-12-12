@@ -145,6 +145,26 @@ ids.forEach(id=>$(id).addEventListener("change",save));
 $("wsScript").dispatchEvent(new Event("input"));
 })();
 </script>
+
+<section class="panel" id="clipchampStudio" style="margin-top:20px">
+<h2>Clipchamp — External Video Editing Studio</h2>
+<p>Global Rise Media के वीडियो को Microsoft Clipchamp में एडिट करने के लिए यह सुरक्षित shortcut और checklist है। Clipchamp अलग वेबसाइट पर खुलेगा; यह dashboard से direct API integration नहीं है।</p>
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0">
+<a href="https://app.clipchamp.com/" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#66d9c2;color:#08201d;text-decoration:none;border-radius:10px;padding:12px 17px;font-weight:800">Open Microsoft Clipchamp</a>
+<a href="https://clipchamp.com/" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#253b55;color:#eaf4ff;text-decoration:none;border:1px solid #48627e;border-radius:10px;padding:12px 17px;font-weight:800">Clipchamp website</a>
+</div>
+<div class="field"><label>Editing checklist</label>
+<div class="result">1. Open Clipchamp and sign in to your Microsoft account.
+2. Choose Create a new video → Import media.
+3. Import the original Global Rise Media MP4.
+4. Select Record & create → Text to speech; choose English and generate the narration.
+5. Add the narration to the timeline. Keep the original visuals and titles.
+6. Open Content library → Audio/Music and choose a track whose licence permits your intended YouTube use.
+7. Keep background music low under the narration; preview the full 49-second video.
+8. Export as 1080p MP4. Do not publish until the owner approves.</div>
+</div>
+<div class="note">Important: this button opens Clipchamp in a new tab. The dashboard cannot sign in, upload your private files, edit, or export automatically. Never enter Microsoft passwords or OTPs into this dashboard.</div>
+</section>
 </main>
 <script>
 const $=id=>document.getElementById(id);
