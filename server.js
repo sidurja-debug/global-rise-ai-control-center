@@ -25,6 +25,69 @@ function readBody(req) {
 }
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
+  // Stateless MCP Streamable HTTP endpoint for ChatGPT/custom MCP clients.
+  if (url.pathname === "/mcp") {
+    const expected = process.env.GLOBAL_RISE_ASSISTANT_TOKEN || "";
+    const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const authorized = expected && supplied && expected.length === supplied.length &&
+      require("node:crypto").timingSafeEqual(Buffer.from(expected), Buffer.from(supplied));
+    if (!authorized) return send(res, 401, { error:"Unauthorized MCP endpoint." });
+    if (req.method !== "POST") {
+      res.writeHead(405, { "content-type":"application/json; charset=utf-8", "cache-control":"no-store", "allow":"POST" });
+      return res.end(JSON.stringify({ error:"MCP endpoint accepts POST requests only." }));
+    }
+    try {
+      const rpc = await readBody(req);
+      const id = rpc.id ?? null;
+      const rpcResult = (result) => send(res, 200, { jsonrpc:"2.0", id, result });
+      const rpcError = (code, message) => send(res, 200, { jsonrpc:"2.0", id, error:{ code, message } });
+      if (rpc.jsonrpc !== "2.0" || typeof rpc.method !== "string") return rpcError(-32600, "Invalid JSON-RPC request.");
+      if (rpc.method === "notifications/initialized" || rpc.method === "notifications/cancelled") {
+        res.writeHead(202, { "cache-control":"no-store" }); return res.end();
+      }
+      if (rpc.method === "initialize") {
+        return rpcResult({
+          protocolVersion: rpc.params?.protocolVersion || "2025-03-26",
+          capabilities:{ tools:{ listChanged:false } },
+          serverInfo:{ name:"global-rise-ai", version:"1.0.0" },
+          instructions:"Global Rise AI six-agent video workflow. Use run_video_workflow to start a job and get_workflow_status to check progress and retrieve completed agent outputs. Video rendering and YouTube publishing are not performed by this MCP tool."
+        });
+      }
+      if (rpc.method === "ping") return rpcResult({});
+      if (rpc.method === "tools/list") {
+        return rpcResult({ tools:[
+          { name:"run_video_workflow", description:"Start Global Rise AI's six-agent video production workflow: AI Manager, Global Research, Script Writer, Voice Studio, Video Studio and Publishing Desk. Returns a job ID; use get_workflow_status to follow progress. This prepares the production package but does not render or upload a video.", inputSchema:{ type:"object", properties:{ topic:{type:"string",description:"Video topic"}, duration:{type:"number",description:"Target duration in minutes (1–60), default 8"}, audience:{type:"string",description:"Target audience"}, languages:{type:"string",description:"Language plan"}, language:{type:"string",description:"Primary narration language, e.g. Hindi or English"} }, required:["topic"], additionalProperties:false } },
+          { name:"get_workflow_status", description:"Get status, progress, six-agent outputs and any error for a Global Rise AI workflow job.", inputSchema:{ type:"object", properties:{ jobId:{type:"string",description:"Job ID returned by run_video_workflow"} }, required:["jobId"], additionalProperties:false } }
+        ]});
+      }
+      if (rpc.method === "tools/call") {
+        const name = String(rpc.params?.name || "");
+        const args = rpc.params?.arguments || {};
+        if (name === "run_video_workflow") {
+          if (!process.env.GEMINI_API_KEY) return rpcResult({ isError:true, content:[{type:"text",text:"GEMINI_API_KEY is not configured on the Global Rise AI server."}] });
+          const started = startFullWorkflow({
+            topic:String(args.topic || "").slice(0,1200),
+            duration:Number(args.duration || 8),
+            audience:String(args.audience || "Hindi-speaking viewers in India and worldwide").slice(0,500),
+            languages:String(args.languages || "Hindi").slice(0,300),
+            language:String(args.language || "Hindi").slice(0,40)
+          }, { apiKey:process.env.GEMINI_API_KEY, model:MODEL });
+          return rpcResult({ content:[{type:"text",text:"Global Rise AI workflow accepted. Job ID: "+started.jobId+". Check progress with get_workflow_status."}], structuredContent:{ok:true,jobId:started.jobId,status:"queued"} });
+        }
+        if (name === "get_workflow_status") {
+          const jobId = String(args.jobId || "");
+          const job = getFullWorkflow(jobId);
+          if (!job) return rpcResult({ isError:true, content:[{type:"text",text:"Workflow job not found or expired. Job records are retained temporarily in server memory."}] });
+          return rpcResult({ content:[{type:"text",text:JSON.stringify(job)}], structuredContent:job });
+        }
+        return rpcError(-32602, "Unknown tool name.");
+      }
+      if (rpc.method === "resources/list") return rpcResult({ resources:[] });
+      return rpcError(-32601, "Method not found.");
+    } catch (err) {
+      return send(res, 400, { jsonrpc:"2.0", id:null, error:{ code:-32700, message:err.message || "Invalid MCP request." } });
+    }
+  }
   if (req.method === "GET" && url.pathname === "/api/stock/search") {
     try {
       const q = String(url.searchParams.get("q") || "").slice(0,120);
