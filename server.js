@@ -99,7 +99,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, err.status || 400, { error:err.message || "Invalid workflow request." });
     }
   }
-  const workflowMatch = url.pathname.match(/^\\/api\\/full-workflow\\/([0-9a-f-]{36})$/i);
+  const workflowMatch = url.pathname.match(/^\/api\/full-workflow\/([0-9a-f-]{36})$/i);
   if (req.method === "GET" && workflowMatch) {
     const job = getFullWorkflow(workflowMatch[1]);
     if (!job) return send(res, 404, { error:"Workflow job not found or expired." });
