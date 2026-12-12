@@ -122,6 +122,7 @@ const server = http.createServer(async (req, res) => {
  <div id="gemStatus" class="status" aria-live="polite">Checking Gemini connection…</div>
  <hr style="border-color:#26364d;margin:22px 0">
  <h2>Run all six agents — one production job</h2>
+ <p class="foot"><strong>स्पष्ट स्थिति:</strong> अभी यह छह भूमिकाओं वाला एक संयुक्त AI workflow है, छह स्वतंत्र autonomous agents नहीं। यह एक Gemini अनुरोध में छह हिस्सों का production package बनाता है। वास्तविक वीडियो/ऑडियो बनाना और YouTube चैनल पर upload/publish करना अभी अलग से जोड़ना बाकी है। Backend Gemini API के <code>generateContent</code> endpoint का उपयोग करता है; Google के आधिकारिक JavaScript दस्तावेज़ में यह API method समर्थित है।</p>
  <p>Topic डालें। छह भूमिकाएँ एक साथ मिलकर पूरा first-draft video package तैयार करेंगी। Live web fact-check, audio/video rendering और publishing अभी इसमें शामिल नहीं हैं।</p>
  <div class="field"><label for="grAllTopic">Production topic</label><textarea id="grAllTopic" placeholder="Example: How AI is changing education around the world"></textarea></div>
  <button id="grRunAll" type="button">Run all 6 agents</button>
