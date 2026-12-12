@@ -79,33 +79,52 @@ const server = http.createServer(async (req, res) => {
       const targetWords = Math.round(duration * 145);
       if (!topic) return send(res, 400, { error:"Please enter a video topic." });
       if (topic.length > 5000) return send(res, 413, { error:"Topic is too long." });
-      const prompt = [
-        "Run the Global Rise Media six-role production workflow on this topic: " + topic,
-        "Target runtime: exactly about " + duration + " minutes. Write approximately " + targetWords + " spoken English words (145 words per minute), excluding headings and visual notes. Do not substitute a shorter outline.",
-        "Target audience: " + audience,
-        "Language plan: " + languages,
-        "Return six clearly separated sections in this exact order:",
-        "1 AI MANAGER: goal, audience angle, production plan, risk/approval checklist.",
-        "2 GLOBAL RESEARCH: background and key claims to verify; distinguish established general knowledge from claims needing current primary sources. Never invent citations, URLs, dates, statistics or quotes. State clearly that live web research is not available inside this workflow.",
-        "3 SCRIPT WRITER: complete engaging " + duration + "-minute English narration script with hook, transitions and scene cues. Target approximately " + targetWords + " spoken words. Avoid unsupported factual claims.",
-        "4 VOICE STUDIO: narration direction, pronunciation/pacing notes and Hindi guidance summary.",
-        "5 VIDEO STUDIO: scene-by-scene visual/editing plan, on-screen text, caption guidance and thumbnail concept. Do not claim to render video or audio.",
-        "6 PUBLISHING DESK: YouTube title, description, chapters (mark estimated), tags, short-form cutdown and localization checklist. Do not upload or publish.",
-        "End with OWNER REVIEW: exact facts, sources, media rights and translation checks still required before publishing.",
-        "Make this a usable first draft, not a generic checklist. Be transparent wherever verification is needed."
-      ].join("\n\n");
-      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
-        method:"POST",
-        headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
-        body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens:8192 } })
-      });
-      const data = await response.json();
-      if (!response.ok) return send(res, response.status, { error:data.error?.message || "Gemini API request failed", providerCode:data.error?.status || null });
-      const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\n").trim();
-      if (!output) return send(res, 502, { error:"Gemini returned no workflow output." });
-      console.log("Six-role production workflow completed for " + MODEL);
-      return send(res, 200, { ok:true, model:MODEL, topic, output, usage:data.usageMetadata || null });
-    } catch (err) { return send(res, 500, { error:err.message || "Workflow failed" }); }
+
+      async function runAgent(agent, task, context) {
+        const prompt = [
+          "You are the " + agent + " agent in Global Rise AI. Perform ONLY your assigned role.",
+          "Project topic: " + topic,
+          "Target audience: " + audience,
+          "Language plan: " + languages,
+          "Target video runtime: " + duration + " minutes.",
+          "Your task: " + task,
+          context ? "Approved upstream work to use:\\n" + context : "",
+          "Be accurate. Do not invent sources, URLs, dates, statistics, quotes, or completed actions.",
+          "If live verification, audio generation, video rendering, or publishing is unavailable, state that plainly. Return useful, production-ready work."
+        ].filter(Boolean).join("\\n\\n");
+        const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent", {
+          method:"POST",
+          headers:{ "content-type":"application/json", "x-goog-api-key":process.env.GEMINI_API_KEY },
+          body:JSON.stringify({ contents:[{role:"user",parts:[{text:prompt}]}], generationConfig:{ maxOutputTokens: agent === "Script Writer" ? 8192 : 3072, temperature:0.6 } })
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          const error = new Error(data.error?.message || "Gemini API request failed");
+          error.status = response.status;
+          error.providerCode = data.error?.status || null;
+          throw error;
+        }
+        const output = (data.candidates?.[0]?.content?.parts || []).map(p=>p.text || "").join("\\n").trim();
+        if (!output) throw new Error(agent + " returned no text.");
+        return { agent, output, usage:data.usageMetadata || null };
+      }
+
+      const agents = [];
+      agents.push(await runAgent("AI Manager", "Create the editorial brief, audience angle, success criteria, sequence of work, and risks. Do not write the full script yet.", ""));
+      agents.push(await runAgent("Global Research", "Create a research brief. Separate stable background knowledge from claims that need current primary-source verification. Live web research is not available in this backend; do not fabricate citations.", agents[0].output));
+      agents.push(await runAgent("Script Writer", "Write the complete English narration for about " + duration + " minutes: approximately " + targetWords + " spoken words, excluding headings and scene notes. Include a strong hook, clear transitions, and scene cues. Do not replace it with an outline.", agents.slice(0,2).map(x=>x.agent+"\\n"+x.output).join("\\n\\n")));
+      agents.push(await runAgent("Voice Studio", "Prepare a voice-production sheet for the approved script: delivery, pacing, pronunciation, pauses, emotion, and translation guidance. Do not claim an audio file was generated.", agents[2].output));
+      agents.push(await runAgent("Video Studio", "Create a scene-by-scene production plan matched to the script, with visuals, B-roll ideas, on-screen text, caption notes, thumbnail concept, music-rights cautions, and edit timing. Do not claim a rendered video exists.", agents[2].output));
+      agents.push(await runAgent("Publishing Desk", "Prepare YouTube title options, description, estimated chapters, tags, hashtags, pinned comment, Shorts cutdown, and localization checklist. Do not upload or publish; owner approval is required.", agents.slice(2,5).map(x=>x.agent+"\\n"+x.output).join("\\n\\n")));
+
+      const output = agents.map((x,i)=>(i+1)+". "+x.agent.toUpperCase()+"\\n\\n"+x.output).join("\\n\\n========================================\\n\\n")
+        + "\\n\\nOWNER REVIEW\\nVerify current facts and sources, check translation quality and media rights, render and review the final video, then obtain explicit owner approval before publishing.";
+      console.log("Six independent agent steps completed for " + MODEL + " on topic: " + topic.slice(0,120));
+      return send(res, 200, { ok:true, model:MODEL, topic, duration, targetWords, agentCount:agents.length, agents, output });
+    } catch (err) {
+      console.error("Six-agent workflow failed:", err.message);
+      return send(res, err.status || 500, { error:err.message || "Workflow failed", providerCode:err.providerCode || null });
+    }
   }
   if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, { error:"Method not allowed" });
   let pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
