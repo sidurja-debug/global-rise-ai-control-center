@@ -187,18 +187,23 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && url.pathname === "/api/topic-ideas") {
-    if (!process.env.GEMINI_API_KEY) return send(res, 503, {error:"Gemini API key is not configured."});
+    if (!activeAIConfig()) return send(res, 503, {error:"AI provider configure नहीं है। Railway में Cloudflare Workers AI या Gemini credentials जाँचें।"});
     try {
       const feeds = [
         "https://news.google.com/rss/search?q=(AI+OR+technology+OR+business+OR+science)+when:7d&hl=en-US&gl=US&ceid=US:en",
         "https://news.google.com/rss/search?q=(AI+OR+technology+OR+business+OR+science)+when:7d&hl=en-IN&gl=IN&ceid=IN:en",
         "https://news.google.com/rss/search?q=(inteligencia+artificial+OR+tecnologia+OR+negocios)+when:7d&hl=es-419&gl=MX&ceid=MX:es"
       ];
-      const responses = await Promise.all(feeds.map(async url => {
-        const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),10000);
-        try { const r = await fetch(url,{signal:controller.signal,headers:{"user-agent":"GlobalRiseMediaTopicResearch/1.0"}}); if(!r.ok) return ""; return await r.text(); }
-        finally { clearTimeout(timer); }
+      // A slow regional RSS feed must not fail the entire topic search.
+      const settledFeeds = await Promise.allSettled(feeds.map(async feedUrl => {
+        const controller = new AbortController(); const timer = setTimeout(()=>controller.abort(),7000);
+        try {
+          const r = await fetch(feedUrl,{signal:controller.signal,headers:{"user-agent":"GlobalRiseMediaTopicResearch/1.0"}});
+          if(!r.ok) return "";
+          return await r.text();
+        } finally { clearTimeout(timer); }
       }));
+      const responses = settledFeeds.map(x => x.status === "fulfilled" ? x.value : "");
       const decode = s => s.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n)));
       const tag = (xml,name) => { const m=xml.match(new RegExp("<"+name+"(?:\\s[^>]*)?>([\\s\\S]*?)</"+name+">","i")); return m?decode(m[1].replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]+>/g," ").trim()):""; };
       const headlines=[];
