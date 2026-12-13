@@ -288,7 +288,7 @@ const server = http.createServer(async (req, res) => {
       const headers={"content-type":upstream.headers.get("content-type")||"video/webm","cache-control":"public, max-age=3600","access-control-allow-origin":"*","accept-ranges":"bytes"};
       const range=upstream.headers.get("content-range");if(range)headers["content-range"]=range;
       const length=upstream.headers.get("content-length");if(length)headers["content-length"]=length;
-      res.writeHead(upstream.status,headers);return upstream.body.pipeTo(Writable.toWeb?Writable.toWeb(res):res);
+      const bytes=Buffer.from(await upstream.arrayBuffer());res.writeHead(upstream.status,headers);return res.end(bytes);
     } catch(e) { return send(res,502,{error:"Footage proxy failed: "+e.message}); }
   }
   if (req.method === "POST" && url.pathname === "/api/free/music") {
