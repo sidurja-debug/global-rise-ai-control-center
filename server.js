@@ -337,7 +337,7 @@ const server = http.createServer(async (req, res) => {
     const integrations = [
       { id:"cloudflare-ai", name:"Cloudflare Workers AI", connected:!!(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN), requirement:"CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN", model:process.env.CLOUDFLARE_AI_MODEL || "@cf/zai-org/glm-4.7-flash" },
       { id:"gemini", name:"Gemini AI Agents (fallback)", connected:!!process.env.GEMINI_API_KEY, requirement:"GEMINI_API_KEY" },
-      { id:"elevenlabs", name:"ElevenLabs Voice (paid — disabled)", connected:false, requirement:"Disabled in zero-cost mode" },
+      { id:"elevenlabs", name:"ElevenLabs Natural Voice", connected:!!process.env.ELEVENLABS_API_KEY, requirement:"ELEVENLABS_API_KEY" },
       { id:"runway", name:"Runway Video", connected:!!process.env.RUNWAY_API_KEY, requirement:"RUNWAY_API_KEY" },
       { id:"fal", name:"fal.ai Cinematic Video (paid — disabled)", connected:false, requirement:"Disabled in zero-cost mode" },
       { id:"descript", name:"Descript Editing", connected:!!process.env.DESCRIPT_API_KEY, requirement:"DESCRIPT_API_KEY" },
@@ -392,7 +392,25 @@ const server = http.createServer(async (req, res) => {
       return send(res,200,{ok:true,videoId:result.id,url:"https://www.youtube.com/watch?v="+result.id,privacy});
     }catch(err){return send(res,err.message.includes("200 MB")?413:500,{error:err.message||"YouTube upload failed."});}
   }
-  if (req.method === "POST" && url.pathname === "/api/voiceover") return send(res, 410, { error:"Paid voice generation is disabled in Global Rise Free Mode. Use the built-in browser voice." });
+  if (req.method === "POST" && url.pathname === "/api/voiceover") {
+    try {
+      const body=await readBody(req);
+      const text=String(body.text||"").trim().slice(0,10000);
+      const voiceId=String(body.voiceId||GLOBAL_RISE_VOICES[0].id);
+      if(!text) return send(res,400,{error:"Narration text is required."});
+      if(!GLOBAL_RISE_VOICES.some(v=>v.id===voiceId)) return send(res,400,{error:"कृपया सूची से पुरुष या महिला आवाज़ चुनें।"});
+      if(!process.env.ELEVENLABS_API_KEY) return send(res,503,{error:"Natural voice service is not configured. Add ELEVENLABS_API_KEY in Railway Variables."});
+      const response=await fetch("https://api.elevenlabs.io/v1/text-to-speech/"+encodeURIComponent(voiceId)+"?output_format=mp3_44100_128",{
+        method:"POST",
+        headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"content-type":"application/json","accept":"audio/mpeg"},
+        body:JSON.stringify({text,model_id:"eleven_multilingual_v2",voice_settings:{stability:0.48,similarity_boost:0.82,style:0.25,use_speaker_boost:true}})
+      });
+      if(!response.ok){const raw=(await response.text()).slice(0,500);let detail=raw;try{const parsed=JSON.parse(raw);detail=parsed.detail?.message||parsed.detail?.type||parsed.detail||raw;}catch{}return send(res,response.status,{error:"Natural narration failed: "+String(detail)});}
+      const audio=Buffer.from(await response.arrayBuffer());
+      res.writeHead(200,{"content-type":"audio/mpeg","content-disposition":'attachment; filename="global-rise-natural-narration.mp3"',"cache-control":"no-store"});
+      return res.end(audio);
+    } catch(e) { return send(res,502,{error:e.message||"Natural voice generation failed."}); }
+  }
   if (req.method === "POST" && url.pathname === "/api/generate") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured yet. Add GEMINI_API_KEY in Railway Variables." });
     try {
