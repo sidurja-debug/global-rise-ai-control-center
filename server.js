@@ -362,6 +362,36 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok:true, model:MODEL, response:output, tested:true });
     } catch (err) { return send(res, 500, { ok:false, error:err.message || "Self-test failed" }); }
   }
+  if (req.method === "GET" && url.pathname === "/api/youtube/status") {
+    const configured=!!(process.env.YOUTUBE_CLIENT_ID&&process.env.YOUTUBE_CLIENT_SECRET&&process.env.YOUTUBE_REFRESH_TOKEN);
+    return send(res,200,{configured,channelReady:configured,message:configured?"YouTube credentials configured.":"Google OAuth credentials and refresh token are required in Railway Variables."});
+  }
+  if (req.method === "POST" && url.pathname === "/api/youtube/upload") {
+    const {YOUTUBE_CLIENT_ID:id,YOUTUBE_CLIENT_SECRET:secret,YOUTUBE_REFRESH_TOKEN:refresh}=process.env;
+    if(!id||!secret||!refresh)return send(res,503,{error:"YouTube connection is not configured. Add YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET and YOUTUBE_REFRESH_TOKEN in Railway Variables first."});
+    const title=String(req.headers["x-video-title"]||"Global Rise Media").slice(0,100);
+    const description=String(req.headers["x-video-description"]||"").slice(0,5000);
+    const tags=String(req.headers["x-video-tags"]||"").split(",").map(x=>x.trim()).filter(Boolean).slice(0,30);
+    const privacy=String(req.headers["x-video-privacy"]||"private");
+    if(!["private","unlisted","public"].includes(privacy))return send(res,400,{error:"Invalid privacy setting."});
+    try{
+      const chunks=[];let size=0;
+      for await(const chunk of req){size+=chunk.length;if(size>200*1024*1024)throw new Error("Video exceeds the 200 MB upload limit.");chunks.push(chunk);}
+      const video=Buffer.concat(chunks);
+      if(!video.length)return send(res,400,{error:"MP4 video file is missing."});
+      const tokenResponse=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:id,client_secret:secret,refresh_token:refresh,grant_type:"refresh_token"})});
+      const tokenData=await tokenResponse.json();
+      if(!tokenResponse.ok||!tokenData.access_token)return send(res,502,{error:tokenData.error_description||tokenData.error||"Google authorization failed. Reconnect YouTube."});
+      const init=await fetch("https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",{method:"POST",headers:{authorization:"Bearer "+tokenData.access_token,"content-type":"application/json; charset=UTF-8","x-upload-content-type":"video/mp4","x-upload-content-length":String(video.length)},body:JSON.stringify({snippet:{title,description,tags,categoryId:"22"},status:{privacyStatus:privacy,selfDeclaredMadeForKids:false}})});
+      if(!init.ok)return send(res,502,{error:"YouTube upload could not start: "+(await init.text()).slice(0,500)});
+      const uploadUrl=init.headers.get("location");
+      if(!uploadUrl)return send(res,502,{error:"YouTube did not return an upload URL."});
+      const uploaded=await fetch(uploadUrl,{method:"PUT",headers:{"content-type":"video/mp4","content-length":String(video.length)},body:video});
+      const result=await uploaded.json().catch(()=>({}));
+      if(!uploaded.ok)return send(res,502,{error:result.error?.message||"YouTube video upload failed."});
+      return send(res,200,{ok:true,videoId:result.id,url:"https://www.youtube.com/watch?v="+result.id,privacy});
+    }catch(err){return send(res,err.message.includes("200 MB")?413:500,{error:err.message||"YouTube upload failed."});}
+  }
   if (req.method === "POST" && url.pathname === "/api/voiceover") return send(res, 410, { error:"Paid voice generation is disabled in Global Rise Free Mode. Use the built-in browser voice." });
   if (req.method === "POST" && url.pathname === "/api/generate") {
     if (!process.env.GEMINI_API_KEY) return send(res, 503, { error:"Gemini API key is not configured yet. Add GEMINI_API_KEY in Railway Variables." });
