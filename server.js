@@ -260,6 +260,37 @@ const server = http.createServer(async (req, res) => {
       return res.end(audio);
     } catch(e) { return send(res,502,{error:e.message||"Natural voice generation failed."}); }
   }
+  if (req.method === "GET" && url.pathname === "/api/stock-footage") {
+    try {
+      const query=String(url.searchParams.get("q")||"").trim().slice(0,120);
+      if(!query) return send(res,400,{error:"Search query is required."});
+      const api=new URL("https://commons.wikimedia.org/w/api.php");
+      api.searchParams.set("action","query");api.searchParams.set("format","json");
+      api.searchParams.set("generator","search");api.searchParams.set("gsrsearch","filetype:video "+query);
+      api.searchParams.set("gsrnamespace","6");api.searchParams.set("gsrlimit","8");
+      api.searchParams.set("prop","imageinfo");api.searchParams.set("iiprop","url|mime|size");
+      const response=await fetch(api,{headers:{"user-agent":"GlobalRiseAI/1.0 (video-studio; contact: support@globalrise.media)"}});
+      if(!response.ok) return send(res,502,{error:"Stock footage search is temporarily unavailable."});
+      const data=await response.json();
+      const pages=Object.values(data.query?.pages||{});
+      const clips=pages.map(p=>({title:p.title,url:p.imageinfo?.[0]?.url,mime:p.imageinfo?.[0]?.mime,size:p.imageinfo?.[0]?.size}))
+        .filter(x=>x.url&&/^video\/(mp4|webm|ogg)$/.test(x.mime||"")&&/^https:\/\/upload\.wikimedia\.org\//.test(x.url))
+        .map(x=>({...x,proxy:"/api/stock-footage/clip?url="+encodeURIComponent(x.url)}));
+      return send(res,200,{ok:true,clips,source:"Wikimedia Commons",licenseNote:"Check each file's license and attribution on its Commons file page before publishing."});
+    } catch(e) { return send(res,502,{error:"Stock footage search failed: "+e.message}); }
+  }
+  if (req.method === "GET" && url.pathname === "/api/stock-footage/clip") {
+    try {
+      const raw=url.searchParams.get("url")||"", clipUrl=new URL(raw);
+      if(clipUrl.protocol!=="https:"||clipUrl.hostname!=="upload.wikimedia.org"||! /\.(mp4|webm|ogv)$/i.test(clipUrl.pathname)) return send(res,400,{error:"Unsupported footage URL."});
+      const upstream=await fetch(clipUrl,{headers:{range:req.headers.range||""}});
+      if(!upstream.ok&&upstream.status!==206) return send(res,502,{error:"Footage source could not be loaded."});
+      const headers={"content-type":upstream.headers.get("content-type")||"video/webm","cache-control":"public, max-age=3600","access-control-allow-origin":"*","accept-ranges":"bytes"};
+      const range=upstream.headers.get("content-range");if(range)headers["content-range"]=range;
+      const length=upstream.headers.get("content-length");if(length)headers["content-length"]=length;
+      res.writeHead(upstream.status,headers);return upstream.body.pipeTo(Writable.toWeb?Writable.toWeb(res):res);
+    } catch(e) { return send(res,502,{error:"Footage proxy failed: "+e.message}); }
+  }
   if (req.method === "POST" && url.pathname === "/api/free/music") {
     const out=path.join(os.tmpdir(),"gr-music-"+randomUUID()+".wav");
     const child=spawn("ffmpeg",["-hide_banner","-loglevel","error","-y","-f","lavfi","-i","sine=frequency=110:duration=180","-f","lavfi","-i","sine=frequency=164.81:duration=180","-filter_complex","[0:a]lowpass=f=180,volume=0.035[a];[1:a]lowpass=f=260,volume=0.018[b];[a][b]amix=inputs=2,afade=t=in:st=0:d=4,afade=t=out:st=170:d=10","-ac","2","-ar","44100",out]);
