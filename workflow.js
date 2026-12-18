@@ -23,8 +23,9 @@ function startFullWorkflow(body, config) {
   const topic = String(body.topic || "").trim();
   const audience = String(body.audience || "India and Hindi-speaking viewers worldwide").trim().slice(0,1000);
   const languages = String(body.languages || "Hindi").trim().slice(0,1000);
-  const language = String(body.language || "Hindi").trim().slice(0,40);
-  const duration = Math.min(60, Math.max(1, Number(body.duration) || 8));
+  const language = String(body.language || "Hindi + English").trim().slice(0,40);
+  const style = String(body.style || "mixed").trim().slice(0,40);
+  const duration = Math.min(60, Math.max(1, Number(body.duration) || 5));
   if (!topic) { const e = new Error("Please enter a video topic."); e.status = 400; throw e; }
   if (topic.length > 5000) { const e = new Error("Topic is too long (maximum 5,000 characters)."); e.status = 413; throw e; }
   if (!Number.isFinite(Number(body.duration || 8))) { const e = new Error("Duration must be a number."); e.status = 400; throw e; }
@@ -33,13 +34,13 @@ function startFullWorkflow(body, config) {
   const targetWords = Math.round(duration * wordsPerMinute);
   pruneJobs();
   const jobId = randomUUID();
-  const job = { ok:true, jobId, status:"queued", progress:0, currentAgent:null, completedAgents:0, agentCount:6, topic, duration, language, targetWords, model:config.provider === "cloudflare" ? config.cloudflareModel : config.model, provider:config.provider || "gemini", agents:[], output:"", error:null, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), updatedAtMs:Date.now() };
+  const job = { ok:true, jobId, status:"queued", progress:0, currentAgent:null, completedAgents:0, agentCount:6, topic, duration, language, style, targetWords, model:config.provider === "cloudflare" ? config.cloudflareModel : config.model, provider:config.provider || "gemini", agents:[], output:"", error:null, createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), updatedAtMs:Date.now() };
   jobs.set(jobId, job);
-  setImmediate(() => executeWorkflow(job, { ...config, topic, audience, languages, language }));
+  setImmediate(() => executeWorkflow(job, { ...config, topic, audience, languages, language, style }));
   return { jobId };
 }
 async function executeWorkflow(job, config) {
-  const { topic, audience, languages, duration, language, apiKey, model, provider, cloudflareAccountId, cloudflareApiToken, cloudflareModel } = config;
+  const { topic, audience, languages, duration, language, style, apiKey, model, provider, cloudflareAccountId, cloudflareApiToken, cloudflareModel } = config;
   const targetWords = job.targetWords;
   const update = (patch) => { Object.assign(job, patch, { updatedAt:new Date().toISOString(), updatedAtMs:Date.now() }); };
   async function runAgent(agent, task, context) {
@@ -47,7 +48,8 @@ async function executeWorkflow(job, config) {
       "You are the " + agent + " agent in Global Rise AI. Perform ONLY your assigned role.",
       "Project topic: " + topic,
       "Target audience: " + audience,
-      "Required output language: " + language + ". Write all viewer-facing narration and metadata in this language unless a field explicitly asks for English.",
+      "Required output language: " + language + ". For Hindi + English, write natural Hindi narration with useful English phrases and a few clearly marked English voice lines; keep both languages understandable.",
+      "Visual style: " + style + ". For mixed style, alternate cinematic realistic visuals, polished 3D animated scenes, and clean motion graphics; keep characters and brand identity consistent.",
       "Language plan: " + languages,
       "Target video runtime: " + duration + " minutes. Target approximately " + targetWords + " spoken words. Aim for natural spoken pacing; do not compress a long video into an outline.",
       "Your task: " + task,
@@ -106,9 +108,9 @@ async function executeWorkflow(job, config) {
     const tasks = [
       ["AI Manager","Create the editorial brief, viewer promise, story arc, success criteria, six-agent assignments and production risks. Do not write the full narration.",()=>""],
       ["Global Research","Prepare a research brief using stable, widely established knowledge. Identify any current statistics, named reports or recent claims that must be independently checked before publication. Do not fabricate citations or pretend to have browsed.",()=>""],
-      ["Script Writer","Write a complete, engaging spoken narration for an approximately " + duration + "-minute video in " + language + ". Aim for about " + targetWords + " spoken words. Begin with the exact marker === NARRATION START ===, then provide narration only (no headings, scene directions, bullets or stage notes), and finish with === NARRATION END ===. After that marker, add a short section called EDITOR NOTES with scene suggestions. Make it sound natural when read aloud. Avoid unsupported current statistics.",()=>job.agents.slice(0,2).map(x=>x.agent+"\n"+x.output).join("\n\n")],
+      ["Script Writer","Write a complete, engaging spoken narration for an approximately " + duration + "-minute video in " + language + ". For Hindi + English, use natural Hindi-English code-switching. Format every spoken paragraph with a speaker tag on its own line: [GEORGE] for the male voice or [RACHEL] for the female voice, then the dialogue on the next line. Alternate speakers naturally for conversations; do not put stage directions inside spoken text. Aim for about " + targetWords + " spoken words. Begin with the exact marker === NARRATION START ===, then provide narration only (no headings, scene directions, bullets or stage notes), and finish with === NARRATION END ===. After that marker, add a short section called EDITOR NOTES with scene suggestions. Make it sound natural when read aloud. Avoid unsupported current statistics.",()=>job.agents.slice(0,2).map(x=>x.agent+"\n"+x.output).join("\n\n")],
       ["Voice Studio","Prepare a practical voice-production sheet for the narration: language/accent, clear pacing, pauses, pronunciation and emotional delivery. The current zero-cost local voice engine may sound synthetic; do not claim a studio-quality cloned voice or an audio file exists.",()=>job.agents[2].output],
-      ["Video Studio","Create a storyboard for a 16:9 narrated explainer, with 18–24 scenes in order. For each scene give a short on-screen phrase and a visual idea that can be represented with original text/graphics or rights-cleared images. Include a thumbnail concept and captions guidance. Do not claim a rendered video exists.",()=>job.agents[2].output],
+      ["Video Studio","Create a production-ready storyboard for a 16:9 video, with 24–30 scenes in order for the requested runtime. Style: " + style + ". For every scene provide duration, narration cue, on-screen phrase, detailed visual prompt, camera/motion direction, and a separate Google Flow generation prompt suitable for generating a short clip. For mixed style, vary cinematic realism, 3D animation and motion graphics while maintaining visual continuity. End with a CapCut assembly sheet: clip order, voice/music placement, subtitles, transitions, export settings, and a rights/attribution checklist. Include thumbnail concept and captions guidance. Do not claim clips were generated or the video was rendered.",()=>job.agents[2].output],
       ["Publishing Desk","Prepare a Hindi YouTube title, description, chapter suggestions (clearly estimated), search terms, hashtags and pinned comment. Do not upload or publish; owner approval is required.",()=>job.agents.slice(2,5).map(x=>x.agent+"\n"+x.output).join("\n\n")]
     ];
     // Three waves: run independent planning, research and script tasks together.
