@@ -119,22 +119,22 @@ let availableVoices=[];function selectBestVoice(){const ranked=[...availableVoic
 loadVoiceOptions();
 function splitSpeakerSegments(raw,defaultVoice){
  const george="JBFqnCBsd6RMkjVDRZzb",rachel="21m00Tcm4TlvDq8ikWAM";
- const lines=String(raw||"").split(/\\r?\\n/),segments=[];let currentVoice=defaultVoice||george,currentText="";
- const flush=()=>{const text=currentText.trim();if(text){if(segments.length&&segments[segments.length-1].voiceId===currentVoice)segments[segments.length-1].text+="\\n"+text;else segments.push({voiceId:currentVoice,text});}currentText="";};
- for(const line of lines){const m=line.match(/^\\s*\\[(GEORGE|RACHEL)\\]\\s*(.*)$/i);if(m){flush();currentVoice=m[1].toUpperCase()==="RACHEL"?rachel:george;if(m[2])currentText=m[2];}else{currentText+=(currentText?"\\n":"")+line;}}
+ const lines=String(raw||"").split(/\r?\n/),segments=[];let currentVoice=defaultVoice||george,currentText="";
+ const flush=()=>{const text=currentText.trim();if(text){if(segments.length&&segments[segments.length-1].voiceId===currentVoice)segments[segments.length-1].text+="\n"+text;else segments.push({voiceId:currentVoice,text});}currentText="";};
+ for(const line of lines){const m=line.match(/^\s*\[(GEORGE|RACHEL)\]\s*(.*)$/i);if(m){flush();currentVoice=m[1].toUpperCase()==="RACHEL"?rachel:george;if(m[2])currentText=m[2];}else{currentText+=(currentText?"\n":"")+line;}}
  flush();return segments;
 }
 $("downloadProductionPack").addEventListener("click",()=>{
  if(!lastWorkflow)return;
  const parts=["GLOBAL RISE MEDIA — VIDEO PRODUCTION PACK","Target: 5 minutes | Mixed visual style | Hindi + English","", "=== SCRIPT ===",agentText(lastWorkflow,"Script Writer"),"", "=== GOOGLE FLOW SCENE PROMPTS ===",agentText(lastWorkflow,"Video Studio"),"", "=== VOICE PRODUCTION NOTES ===",agentText(lastWorkflow,"Voice Studio"),"", "=== CAPCUT ASSEMBLY + PUBLISHING NOTES ===",agentText(lastWorkflow,"Publishing Desk"),"", "WORKFLOW NOTE: Generate clips in Google Flow, download them, then import clips and narration into CapCut. Verify licenses and facts before publishing."];
- const blob=new Blob([parts.join("\\n")],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="Global-Rise-Media-Flow-CapCut-Production-Pack.txt";a.click();URL.revokeObjectURL(url);
+ const blob=new Blob([parts.join("\n")],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="Global-Rise-Media-Flow-CapCut-Production-Pack.txt";a.click();URL.revokeObjectURL(url);
 });
 $("voice").addEventListener("click",async()=>{
  const text=$("script").value.trim();if(!text){$("voiceStatus").textContent="पहले छह एजेंटों से स्क्रिप्ट बनवाएँ।";return;}
  const btn=$("voice");btn.disabled=true;$("voiceStatus").textContent="Hindi + English multi-speaker narration तैयार हो रही है…";
  try{
   const defaultVoice=$("voiceChoice").value||"JBFqnCBsd6RMkjVDRZzb";
-  const tagged=/\\[(GEORGE|RACHEL)\\]/i.test(text);
+  const tagged=/\[(GEORGE|RACHEL)\]/i.test(text);
   const segments=splitSpeakerSegments(text,defaultVoice);
   const endpoint=tagged?"/api/free/voice/multi":"/api/free/voice";
   const payload=tagged?{segments}:{text,voiceId:defaultVoice,language:$("language").value==="Hindi"?"hi":"en"};
