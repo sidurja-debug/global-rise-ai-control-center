@@ -265,6 +265,37 @@ const server = http.createServer(async (req, res) => {
       return res.end(audio);
     } catch(e) { return send(res,502,{error:e.message||"Natural voice generation failed."}); }
   }
+  if (req.method === "POST" && url.pathname === "/api/free/voice/multi") {
+    try {
+      const body = await readBody(req);
+      const allowed = new Set(["JBFqnCBsd6RMkjVDRZzb", "21m00Tcm4TlvDq8ikWAM"]);
+      const segments = Array.isArray(body.segments) ? body.segments.slice(0, 40) : [];
+      const totalChars = segments.reduce((sum, item) => sum + String(item?.text || "").length, 0);
+      if (!segments.length) return send(res,400,{error:"At least one voice segment is required."});
+      if (totalChars > 10000 || segments.some(item => !String(item?.text || "").trim() || String(item.text).length > 4000 || !allowed.has(String(item.voiceId || "")))) {
+        return send(res,400,{error:"Voice segments are invalid. Use George/Rachel voice IDs and keep total narration under 10,000 characters."});
+      }
+      if (!process.env.ELEVENLABS_API_KEY) return send(res,503,{error:"ElevenLabs API key is not configured."});
+      const audioParts = [];
+      for (const segment of segments) {
+        const response = await fetch("https://api.elevenlabs.io/v1/text-to-speech/" + encodeURIComponent(segment.voiceId) + "?output_format=mp3_44100_128", {
+          method:"POST",
+          headers:{"xi-api-key":process.env.ELEVENLABS_API_KEY,"content-type":"application/json","accept":"audio/mpeg"},
+          body:JSON.stringify({text:String(segment.text).trim(),model_id:"eleven_multilingual_v2",voice_settings:{stability:0.48,similarity_boost:0.82,style:0.25,use_speaker_boost:true}})
+        });
+        if (!response.ok) {
+          const raw = (await response.text()).slice(0,500);
+          let detail = raw;
+          try { const parsed=JSON.parse(raw); detail=parsed.detail?.message||parsed.detail?.type||parsed.detail||raw; } catch {}
+          return send(res,response.status,{error:"ElevenLabs multi-voice narration failed: "+String(detail)});
+        }
+        audioParts.push(Buffer.from(await response.arrayBuffer()));
+      }
+      const audio = Buffer.concat(audioParts);
+      res.writeHead(200,{"content-type":"audio/mpeg","content-disposition":'attachment; filename="global-rise-multivoice-narration.mp3"',"cache-control":"no-store","x-audio-segments":String(segments.length)});
+      return res.end(audio);
+    } catch (e) { return send(res,502,{error:e.message||"Multi-voice narration failed."}); }
+  }
   if (req.method === "GET" && url.pathname === "/api/stock-footage") {
     try {
       const query=String(url.searchParams.get("q")||"").trim().slice(0,120);
